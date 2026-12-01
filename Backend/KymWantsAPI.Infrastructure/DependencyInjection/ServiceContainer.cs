@@ -44,12 +44,14 @@ namespace KymWantsAPI.Infrastructure.DependencyInjection
             services.AddScoped<ICollectionRepository, CollectionRepository>();
             services.AddScoped<ICategoryRepository, CategoryRepository>();
             services.AddScoped<IDocumentRepository, DocumentRepository>();
+            services.AddScoped<ISpinHistoryRepository, SpinHistoryRepository>();
             // Infrastructure Services & Adapters
             services.AddScoped<IPasswordHasher, Argon2PasswordHasher>();
             services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
             services.AddScoped<IEmailService, ResendEmailService>();
             services.AddScoped<IPdfChunkingService, PdfChunkingService>();
             services.AddSingleton<ITokenBudgetService, TokenBudgetService>();
+            services.AddSingleton<ISpinRoomStore, SpinRoomStore>();
 
             // 2. CORS
             var configuredOrigins = config.GetSection("Frontend:AllowedOrigins").Get<string[]>();
@@ -133,7 +135,7 @@ namespace KymWantsAPI.Infrastructure.DependencyInjection
                     RoleClaimType = ClaimTypes.Role
                 };
 
-                // Extracts JWT directly from HttpOnly Cookie instead of Bearer Header
+                // Extracts JWT from HttpOnly cookie, or SignalR query token on /api/hubs requests
                 options.Events = new JwtBearerEvents
                 {
                     OnMessageReceived = context =>
@@ -141,6 +143,12 @@ namespace KymWantsAPI.Infrastructure.DependencyInjection
                         if (context.Request.Cookies.TryGetValue("access_token", out var token))
                         {
                             context.Token = token;
+                        }
+                        else if (context.HttpContext.Request.Path.StartsWithSegments("/api/hubs") &&
+                                 context.Request.Query.TryGetValue("access_token", out var accessToken) &&
+                                 !string.IsNullOrEmpty(accessToken))
+                        {
+                            context.Token = accessToken;
                         }
                         return Task.CompletedTask;
                     }
@@ -236,6 +244,16 @@ namespace KymWantsAPI.Infrastructure.DependencyInjection
                 }
                 client.DefaultRequestHeaders.Add("HTTP-Referer", frontendRedirect);
                 client.DefaultRequestHeaders.Add("X-Title", "KymWants User Guide RAG");
+            });
+
+            services.AddHttpClient<IFoodConciergeService, FoodConciergeService>(client =>
+            {
+                if (!string.IsNullOrWhiteSpace(openRouterKey))
+                {
+                    client.DefaultRequestHeaders.Add("Authorization", $"Bearer {openRouterKey}");
+                }
+                client.DefaultRequestHeaders.Add("HTTP-Referer", frontendRedirect);
+                client.DefaultRequestHeaders.Add("X-Title", "KymWants Food Concierge");
             });
 
             services.AddHttpClient<IEmbeddingService, EmbeddingService>(client =>

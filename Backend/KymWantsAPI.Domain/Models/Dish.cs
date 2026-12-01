@@ -37,6 +37,15 @@ namespace KymWantsAPI.Domain.Models
         [ForeignKey("CreatedByUserId")]
         public User CreatedByUser { get; set; } = null!;
 
+        [Column("price_tier")]
+        public short? PriceTier { get; set; }
+
+        [Column("prep_minutes")]
+        public int? PrepMinutes { get; set; }
+
+        [Column("tags", TypeName = "text[]")]
+        public List<string> Tags { get; set; } = new();
+
         [InverseProperty("Dish")]
         public ICollection<CollectionDish> CollectionDishes { get; set; } = new List<CollectionDish>();
     }

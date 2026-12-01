@@ -1,5 +1,17 @@
-import { useState, useRef, useEffect } from "react";
-import { SPIN_DURATION_MS, calculateWinnerIndex } from "../utils/wheelMath";
+import {
+  useState,
+  useRef,
+  useEffect,
+  forwardRef,
+  useImperativeHandle,
+  useCallback,
+  useMemo,
+} from "react";
+import {
+  SPIN_DURATION_MS,
+  calculateWinnerIndex,
+  computeWheelSegments,
+} from "../utils/wheelMath";
 import { SparklesIcon, UtensilsIcon } from "./icons/UiIcons";
 
 const AESTHETIC_PALETTE = [
@@ -22,10 +34,19 @@ function getContrastColor(hexColor) {
   return luminance > 0.42 ? "#241816" : "#FFFFFF";
 }
 
-export default function FortuneWheel({ dishes, onWinnerSelected }) {
+const FortuneWheel = forwardRef(function FortuneWheel(
+  { dishes, onWinnerSelected, controlledSpin = null, hideSpinButton = false },
+  ref
+) {
   const [rotation, setRotation] = useState(0);
   const [isSpinning, setIsSpinning] = useState(false);
   const spinTimeoutRef = useRef(null);
+  const rotationRef = useRef(0);
+  const lastControlledKeyRef = useRef(null);
+
+  useEffect(() => {
+    rotationRef.current = rotation;
+  }, [rotation]);
 
   useEffect(() => {
     return () => {
@@ -35,65 +56,106 @@ export default function FortuneWheel({ dishes, onWinnerSelected }) {
     };
   }, []);
 
-  const numSlices = dishes?.length || 0;
-  const sliceAngle = numSlices ? 360 / numSlices : 0;
+  const segments = useMemo(() => computeWheelSegments(dishes), [dishes]);
+  const numSlices = segments.length;
   const isAdaptiveMode = numSlices > 10;
 
   const prefersReducedMotion =
     typeof window !== "undefined" &&
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-  const conicGradient = dishes
-    ?.map((_, i) => {
+  const conicGradient = segments
+    .map((seg, i) => {
       const color = AESTHETIC_PALETTE[i % AESTHETIC_PALETTE.length];
-      const startAngle = i * sliceAngle;
-      const endAngle = (i + 1) * sliceAngle;
-      return `${color} ${startAngle}deg ${endAngle}deg`;
+      return `${color} ${seg.startDeg}deg ${seg.endDeg}deg`;
     })
     .join(", ");
 
-  const handleSpin = () => {
-    if (isSpinning || numSlices === 0) return;
+  const triggerSpin = useCallback(
+    (overrideDishes = null) => {
+      const activeDishes = overrideDishes ?? dishes;
+      const activeSegments = computeWheelSegments(activeDishes);
+      const count = activeSegments.length;
+      if (isSpinning || count === 0) return;
 
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      const prefersReduced =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-    if (prefersReduced) {
+      if (prefersReduced) {
+        setIsSpinning(true);
+        const randomAngle = Math.random() * 360;
+        const targetRotation = (360 - randomAngle) % 360;
+        setRotation(targetRotation);
+
+        clearTimeout(spinTimeoutRef.current);
+        spinTimeoutRef.current = setTimeout(() => {
+          setIsSpinning(false);
+          const idx = calculateWinnerIndex(targetRotation, activeDishes);
+          if (onWinnerSelected && activeDishes[idx]) {
+            onWinnerSelected(activeDishes[idx]);
+          }
+        }, 150);
+        return;
+      }
+
       setIsSpinning(true);
-      const randomIndex = Math.floor(Math.random() * numSlices);
-      const targetRotation =
-        (360 - (randomIndex * sliceAngle + sliceAngle / 2)) % 360;
-      setRotation(targetRotation);
+
+      const spinMultiplier = Math.floor(Math.random() * 5) + 5;
+      const randomExtraDegrees = Math.floor(Math.random() * 360);
+      const newRotation =
+        rotationRef.current + spinMultiplier * 360 + randomExtraDegrees;
+
+      setRotation(newRotation);
 
       clearTimeout(spinTimeoutRef.current);
       spinTimeoutRef.current = setTimeout(() => {
         setIsSpinning(false);
-        if (onWinnerSelected && dishes[randomIndex]) {
-          onWinnerSelected(dishes[randomIndex]);
+        const winningIndex = calculateWinnerIndex(newRotation, activeDishes);
+
+        if (onWinnerSelected && activeDishes[winningIndex]) {
+          onWinnerSelected(activeDishes[winningIndex]);
         }
-      }, 150);
+      }, SPIN_DURATION_MS);
+    },
+    [dishes, isSpinning, onWinnerSelected]
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      spin: triggerSpin,
+    }),
+    [triggerSpin]
+  );
+
+  // Synchronized group spin support (Phase 3B SignalR)
+  useEffect(() => {
+    if (!controlledSpin?.spinKey || controlledSpin.spinKey === lastControlledKeyRef.current) {
       return;
     }
+    if (numSlices === 0) return;
+
+    lastControlledKeyRef.current = controlledSpin.spinKey;
+    const base = rotationRef.current - (rotationRef.current % 360);
+    const spinMultiplier = controlledSpin.spinMultiplier ?? 6;
+    const extraDegrees = controlledSpin.extraDegrees ?? 0;
+    const targetRotation = base + spinMultiplier * 360 + extraDegrees;
 
     setIsSpinning(true);
-
-    const spinMultiplier = Math.floor(Math.random() * 5) + 5;
-    const randomExtraDegrees = Math.floor(Math.random() * 360);
-    const newRotation = rotation + spinMultiplier * 360 + randomExtraDegrees;
-
-    setRotation(newRotation);
+    setRotation(targetRotation);
 
     clearTimeout(spinTimeoutRef.current);
     spinTimeoutRef.current = setTimeout(() => {
       setIsSpinning(false);
-      const winningIndex = calculateWinnerIndex(newRotation, numSlices);
-
-      if (onWinnerSelected && dishes[winningIndex]) {
-        onWinnerSelected(dishes[winningIndex]);
+      const winner =
+        dishes[controlledSpin.winningIndex] ??
+        dishes[calculateWinnerIndex(targetRotation, dishes)];
+      if (onWinnerSelected && winner) {
+        onWinnerSelected(winner);
       }
-    }, SPIN_DURATION_MS);
-  };
+    }, prefersReducedMotion ? 150 : SPIN_DURATION_MS);
+  }, [controlledSpin, dishes, numSlices, onWinnerSelected, prefersReducedMotion]);
 
   if (numSlices === 0) {
     return (
@@ -151,8 +213,7 @@ export default function FortuneWheel({ dishes, onWinnerSelected }) {
             <SparklesIcon className="w-4 h-4 text-earth-rust motion-safe:animate-pulse" />
           </div>
 
-          {dishes.map((dish, i) => {
-            const textRotation = i * sliceAngle + sliceAngle / 2;
+          {segments.map(({ dish, midDeg }, i) => {
             const sliceColor = AESTHETIC_PALETTE[i % AESTHETIC_PALETTE.length];
             const textColor = getContrastColor(sliceColor);
             const badgeBg =
@@ -165,11 +226,10 @@ export default function FortuneWheel({ dishes, onWinnerSelected }) {
                 key={dish.id}
                 className="absolute top-0 left-1/2 -translate-x-1/2 h-[50%] flex items-center justify-center origin-bottom font-bold text-xs text-center px-1"
                 style={{
-                  transform: `rotate(${textRotation}deg)`,
+                  transform: `rotate(${midDeg}deg)`,
                 }}
               >
                 {isAdaptiveMode ? (
-                  /* Numbered slice marker when dish count > 10 prevents overcrowding */
                   <span
                     className="transform -rotate-90 origin-center block text-xs font-black tracking-tight drop-shadow-xs px-2 py-0.5 rounded-full"
                     style={{
@@ -180,7 +240,6 @@ export default function FortuneWheel({ dishes, onWinnerSelected }) {
                     {i + 1}
                   </span>
                 ) : (
-                  /* Standard radial label for <= 10 dishes */
                   <span
                     className="transform -rotate-90 origin-center block truncate w-20 md:w-24 text-[11px] font-bold tracking-tight drop-shadow-xs px-2 py-0.5 rounded-full"
                     style={{
@@ -240,22 +299,25 @@ export default function FortuneWheel({ dishes, onWinnerSelected }) {
         </div>
       )}
 
-      {/* Aesthetic Spin Button */}
-      <button
-        onClick={handleSpin}
-        disabled={isSpinning || numSlices === 0}
-        aria-label={isSpinning ? "Wheel is spinning" : "Spin the wheel"}
-        className="group relative inline-flex items-center justify-center gap-2.5 px-8 py-3.5 bg-earth-rust hover:bg-earth-maroon text-white font-bold rounded-full shadow-md hover:shadow-lg transition-all duration-200 transform active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-3 focus:ring-earth-rust/30 text-sm tracking-wide"
-      >
-        <SparklesIcon
-          className={`w-4 h-4 ${
-            isSpinning
-              ? "motion-safe:animate-spin"
-              : "group-hover:rotate-12 transition-transform"
-          }`}
-        />
-        <span>{isSpinning ? "Spinning..." : "Spin the Wheel"}</span>
-      </button>
+      {!hideSpinButton && (
+        <button
+          onClick={() => triggerSpin()}
+          disabled={isSpinning || numSlices === 0}
+          aria-label={isSpinning ? "Wheel is spinning" : "Spin the wheel"}
+          className="group relative inline-flex items-center justify-center gap-2.5 px-8 py-3.5 bg-earth-rust hover:bg-earth-maroon text-white font-bold rounded-full shadow-md hover:shadow-lg transition-all duration-200 transform active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-3 focus:ring-earth-rust/30 text-sm tracking-wide"
+        >
+          <SparklesIcon
+            className={`w-4 h-4 ${
+              isSpinning
+                ? "motion-safe:animate-spin"
+                : "group-hover:rotate-12 transition-transform"
+            }`}
+          />
+          <span>{isSpinning ? "Spinning..." : "Spin the Wheel"}</span>
+        </button>
+      )}
     </div>
   );
-}
+});
+
+export default FortuneWheel;

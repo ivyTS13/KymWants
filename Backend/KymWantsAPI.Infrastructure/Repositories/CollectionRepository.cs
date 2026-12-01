@@ -58,6 +58,25 @@ namespace KymWantsAPI.Infrastructure.Repositories
             return collection;
         }
 
+        public async Task<Collection> CreateWithDishesAsync(Collection collection, List<Dish> dishes, CancellationToken cancellationToken = default)
+        {
+            _context.Collections.Add(collection);
+
+            if (dishes.Count > 0)
+            {
+                _context.Dishes.AddRange(dishes);
+                var links = dishes.Select(d => new CollectionDish
+                {
+                    CollectionId = collection.Id,
+                    DishId = d.Id
+                });
+                _context.CollectionDishes.AddRange(links);
+            }
+
+            await _context.SaveChangesAsync(cancellationToken);
+            return collection;
+        }
+
         public async Task UpdateAsync(Collection collection, CancellationToken cancellationToken = default)
         {
             _context.Collections.Update(collection);

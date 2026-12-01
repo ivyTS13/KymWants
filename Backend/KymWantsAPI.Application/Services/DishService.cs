@@ -86,6 +86,7 @@ namespace KymWantsAPI.Application.Services
 
             var dish = _mapper.Map<Dish>(dto);
             dish.CreatedByUserId = userId;
+            dish.Tags = NormalizeTags(dto.Tags);
 
             // Handle image upload if provided
             if (dto.ProfileImageUrl != null && dto.ProfileImageUrl.Length > 0)
@@ -132,6 +133,9 @@ namespace KymWantsAPI.Application.Services
             dish.Name = dto.Name;
             dish.Description = dto.Description;
             dish.CategoryId = dto.CategoryId;
+            dish.PriceTier = dto.PriceTier;
+            dish.PrepMinutes = dto.PrepMinutes;
+            dish.Tags = NormalizeTags(dto.Tags);
 
             if (dto.ProfileImageUrl != null && dto.ProfileImageUrl.Length > 0)
             {
@@ -169,5 +173,15 @@ namespace KymWantsAPI.Application.Services
             await _dishRepository.DeleteAsync(id, cancellationToken);
             await _cacheService.InvalidateUserCacheAsync(userId, cancellationToken);
         }
+
+        private static List<string> NormalizeTags(IEnumerable<string>? tags) =>
+            tags == null
+                ? new List<string>()
+                : tags.Select(t => t?.Trim())
+                      .Where(t => !string.IsNullOrWhiteSpace(t))
+                      .Select(t => t!)
+                      .Distinct(StringComparer.OrdinalIgnoreCase)
+                      .Take(10)
+                      .ToList();
     }
 }

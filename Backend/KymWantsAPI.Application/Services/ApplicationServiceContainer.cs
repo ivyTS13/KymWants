@@ -28,14 +28,19 @@ namespace KymWantsAPI.Application.Services
             services.AddScoped<IValidator<UserUpdateDto>, UserUpdateDtoValidator>();
             services.AddScoped<IValidator<CreateCollectionDto>, CreateCollectionDtoValidator>();
             services.AddScoped<IValidator<UpdateCollectionDto>, UpdateCollectionDtoValidator>();
+            services.AddScoped<IValidator<CreateCollectionFromListDto>, CreateCollectionFromListDtoValidator>();
             services.AddScoped<IValidator<CreateDishDto>, CreateDishDtoValidator>();
             services.AddScoped<IValidator<UpdateDishDto>, UpdateDishDtoValidator>();
+            services.AddScoped<IValidator<RecordSpinHistoryDto>, RecordSpinHistoryDtoValidator>();
             services.AddScoped<IValidator<ChatRequestDto>, ChatRequestDtoValidator>();
+            services.AddScoped<IValidator<ConciergeRecommendRequestDto>, ConciergeRecommendRequestDtoValidator>();
+            services.AddScoped<IValidator<GenerateCollectionRequestDto>, GenerateCollectionRequestDtoValidator>();
 
             // Application Use Cases
             services.AddScoped<IAuthService, AuthService>();
             services.AddScoped<ICollectionService, CollectionService>();
             services.AddScoped<IDishService, DishService>();
+            services.AddScoped<ISpinHistoryService, SpinHistoryService>();
             services.AddScoped<IUserService, UserService>();
             services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
 

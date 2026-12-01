@@ -13,6 +13,8 @@ const ForgotPasswordPage = lazy(() => import("../pages/ForgotPassPage"));
 const ResetPasswordPage = lazy(() => import("../pages/ResetPasswordPage"));
 const ProfilePage = lazy(() => import("../pages/ProfilePage"));
 const AdminPdfManager = lazy(() => import("../pages/AdminPdfManager"));
+const SharedCollectionPage = lazy(() => import("../pages/SharedCollectionPage"));
+const SpinRoomPage = lazy(() => import("../pages/SpinRoomPage"));
 
 export { PATHS };
 
@@ -115,6 +117,9 @@ export default function AppRoutes() {
             <Route path={PATHS.FORGOTPASS} element={<ForgotPasswordPage />} />
             <Route path={PATHS.RESETPASSWORD} element={<ResetPasswordPage />} />
             <Route path={PATHS.UNAUTHORIZED} element={<UnauthorizedPage />} />
+            <Route path={PATHS.SHARED_COLLECTION} element={<SharedCollectionPage />} />
+            <Route path={PATHS.ROOM} element={<SpinRoomPage />} />
+            <Route path={PATHS.ROOM_BY_CODE} element={<SpinRoomPage />} />
 
             {/* Standard Protected Routes (Accessible to ALL logged-in users) */}
             <Route element={<ProtectedRoute />}>
