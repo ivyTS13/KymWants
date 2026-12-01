@@ -2,9 +2,22 @@ import React, { useState, useRef, useEffect } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import apiClient from "../../api/axios";
+import useCollectionStore from "../../store/useCollectionStore";
 import BobaLogo from "../BobaLogo";
 
+const CHAT_MODES = [
+  { id: "guide", label: "App Guide" },
+  { id: "concierge", label: "Meal Concierge" },
+  { id: "generate", label: "Build Menu" },
+];
+
 export default function ChatDialog({ isOpen, onClose }) {
+  const setWheelDishes = useCollectionStore((state) => state.setWheelDishes);
+  const saveQuickListAsCollection = useCollectionStore(
+    (state) => state.saveQuickListAsCollection
+  );
+
+  const [mode, setMode] = useState("guide");
   const [messages, setMessages] = useState([
     {
       role: "ai",
@@ -15,6 +28,7 @@ export default function ChatDialog({ isOpen, onClose }) {
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isLimitReached, setIsLimitReached] = useState(false);
+  const [savingIndex, setSavingIndex] = useState(null);
 
   const messagesEndRef = useRef(null);
 
@@ -22,7 +36,6 @@ export default function ChatDialog({ isOpen, onClose }) {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isOpen]);
 
-  // Lock body scroll on mobile and handle Escape key when open
   useEffect(() => {
     if (!isOpen) return;
 
@@ -44,6 +57,33 @@ export default function ChatDialog({ isOpen, onClose }) {
     };
   }, [isOpen, onClose]);
 
+  const handleLoadRecommendedToWheel = (dishes) => {
+    if (!Array.isArray(dishes) || dishes.length === 0) return;
+    setWheelDishes(dishes);
+  };
+
+  const handleSaveGeneratedCollection = async (idx, generated) => {
+    if (!generated?.dishes?.length) return;
+    setSavingIndex(idx);
+    const result = await saveQuickListAsCollection(
+      generated.collectionName,
+      generated.dishes
+    );
+    setSavingIndex(null);
+
+    setMessages((prev) =>
+      prev.map((m, i) =>
+        i === idx
+          ? {
+              ...m,
+              savedSuccess: Boolean(result?.success),
+              saveError: result?.success ? null : result?.error || "Save failed",
+            }
+          : m
+      )
+    );
+  };
+
   const handleSendMessage = async (e) => {
     e.preventDefault();
     if (!input.trim() || isLimitReached) return;
@@ -54,14 +94,45 @@ export default function ChatDialog({ isOpen, onClose }) {
     setIsLoading(true);
 
     try {
-      const response = await apiClient.post("/Chat/ask", {
-        question: userMessage,
-      });
+      if (mode === "concierge") {
+        const response = await apiClient.post("/Chat/recommend", {
+          prompt: userMessage,
+        });
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: "ai",
+            content: response.data.answer,
+            recommendedDishes: response.data.recommendedDishes || [],
+          },
+        ]);
+      } else if (mode === "generate") {
+        const response = await apiClient.post("/Chat/generate-collection", {
+          prompt: userMessage,
+          dishCount: 8,
+        });
+        const generated = response.data;
+        const dishPreviewList = (generated.dishes || [])
+          .map((d) => `- **${d.name}**`)
+          .join("\n");
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: "ai",
+            content: `**${generated.collectionName}**\n\n${dishPreviewList}`,
+            generatedCollection: generated,
+          },
+        ]);
+      } else {
+        const response = await apiClient.post("/Chat/ask", {
+          question: userMessage,
+        });
 
-      setMessages((prev) => [
-        ...prev,
-        { role: "ai", content: response.data.answer },
-      ]);
+        setMessages((prev) => [
+          ...prev,
+          { role: "ai", content: response.data.answer },
+        ]);
+      }
     } catch (error) {
       if (error.response?.status === 429) {
         setIsLimitReached(true);
@@ -89,49 +160,74 @@ export default function ChatDialog({ isOpen, onClose }) {
 
   if (!isOpen) return null;
 
+  const placeholderText = isLimitReached
+    ? "Daily limit reached..."
+    : mode === "concierge"
+      ? "Describe your mood (e.g. warm & under 20 min)..."
+      : mode === "generate"
+        ? "Theme (e.g. 8 cozy rainy-day noodle soups)..."
+        : "Ask for dinner or snack ideas...";
+
   return (
     <>
-      {/* Mobile Backdrop Overlay */}
       <div
         onClick={onClose}
         aria-hidden="true"
         className="fixed inset-0 bg-earth-maroon/30 backdrop-blur-sm z-40 sm:hidden transition-opacity"
       />
 
-      {/* Chat Window / Mobile Drawer */}
       <div
         role="dialog"
         aria-label="Foodie Companion Chat"
-        className="fixed inset-x-0 bottom-0 z-50 h-[85vh] sm:h-[500px] sm:max-h-[75vh] sm:w-96 sm:inset-auto sm:bottom-22 sm:right-5 bg-white border border-earth-rust/20 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300 animate-in slide-in-from-bottom"
+        className="fixed inset-x-0 bottom-0 z-50 h-[85vh] sm:h-[520px] sm:max-h-[78vh] sm:w-96 sm:inset-auto sm:bottom-22 sm:right-5 bg-white border border-earth-rust/20 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300 animate-in slide-in-from-bottom"
       >
-        {/* Mobile Drag Indicator Handle */}
         <div className="w-10 h-1 bg-earth-maroon/20 rounded-full mx-auto my-2 sm:hidden shrink-0" />
 
         {/* Header */}
-        <div className="bg-gradient-to-r from-earth-beige via-white to-earth-rust/10 border-b border-earth-rust/15 px-4 py-3 flex justify-between items-center shadow-xs shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-full bg-earth-rust/10 border border-earth-rust/20 flex items-center justify-center p-0.5">
-              <BobaLogo width={22} height={22} />
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-extrabold text-xs text-earth-maroon tracking-tight">
-                  Foodie Companion
-                </span>
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+        <div className="bg-gradient-to-r from-earth-beige via-white to-earth-rust/10 border-b border-earth-rust/15 px-4 py-3 shrink-0">
+          <div className="flex justify-between items-center">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-full bg-earth-rust/10 border border-earth-rust/20 flex items-center justify-center p-0.5">
+                <BobaLogo width={22} height={22} />
               </div>
-              <p className="text-[10px] text-earth-maroon/60">
-                Ready to help with food ideas
-              </p>
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-extrabold text-xs text-earth-maroon tracking-tight">
+                    Foodie Companion
+                  </span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                </div>
+                <p className="text-[10px] text-earth-maroon/60">
+                  Ready to help with food ideas
+                </p>
+              </div>
             </div>
+            <button
+              onClick={onClose}
+              aria-label="Close chat"
+              className="w-7 h-7 rounded-full bg-earth-beige/50 hover:bg-earth-beige text-earth-maroon/60 hover:text-earth-maroon flex items-center justify-center transition-colors text-sm font-bold"
+            >
+              ×
+            </button>
           </div>
-          <button
-            onClick={onClose}
-            aria-label="Close chat"
-            className="w-7 h-7 rounded-full bg-earth-beige/50 hover:bg-earth-beige text-earth-maroon/60 hover:text-earth-maroon flex items-center justify-center transition-colors text-sm font-bold"
-          >
-            ×
-          </button>
+
+          {/* Mode Selector Pills */}
+          <div className="flex gap-1 mt-2.5 bg-earth-beige/70 p-1 rounded-xl border border-earth-rust/10">
+            {CHAT_MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setMode(m.id)}
+                className={`flex-1 py-1 px-2 rounded-lg text-[10px] font-bold transition-all ${
+                  mode === m.id
+                    ? "bg-white text-earth-rust shadow-xs"
+                    : "text-earth-maroon/65 hover:text-earth-maroon"
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Messages Area */}
@@ -158,46 +254,91 @@ export default function ChatDialog({ isOpen, onClose }) {
                 {msg.role === "user" ? (
                   msg.content
                 ) : (
-                  <ReactMarkdown
-                    remarkPlugins={[remarkGfm]}
-                    components={{
-                      h3: ({ node: _node, ...props }) => (
-                        <h3
-                          className="font-bold text-xs mt-2 mb-1 text-earth-maroon"
-                          {...props}
-                        />
-                      ),
-                      p: ({ node: _node, ...props }) => (
-                        <p
-                          className="mb-1.5 last:mb-0 leading-relaxed"
-                          {...props}
-                        />
-                      ),
-                      ul: ({ node: _node, ...props }) => (
-                        <ul
-                          className="list-disc list-inside space-y-0.5 mb-1.5"
-                          {...props}
-                        />
-                      ),
-                      ol: ({ node: _node, ...props }) => (
-                        <ol
-                          className="list-decimal list-inside space-y-0.5 mb-1.5"
-                          {...props}
-                        />
-                      ),
-                      li: ({ node: _node, ...props }) => (
-                        <li className="text-xs" {...props} />
-                      ),
-                      strong: ({ node: _node, ...props }) => (
-                        <strong
-                          className="font-semibold text-earth-maroon"
-                          {...props}
-                        />
-                      ),
-                    }}
-                  >
-                    {msg.content}
-                  </ReactMarkdown>
+                  <>
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      components={{
+                        h3: ({ node: _node, ...props }) => (
+                          <h3
+                            className="font-bold text-xs mt-2 mb-1 text-earth-maroon"
+                            {...props}
+                          />
+                        ),
+                        p: ({ node: _node, ...props }) => (
+                          <p
+                            className="mb-1.5 last:mb-0 leading-relaxed"
+                            {...props}
+                          />
+                        ),
+                        ul: ({ node: _node, ...props }) => (
+                          <ul
+                            className="list-disc list-inside space-y-0.5 mb-1.5"
+                            {...props}
+                          />
+                        ),
+                        ol: ({ node: _node, ...props }) => (
+                          <ol
+                            className="list-decimal list-inside space-y-0.5 mb-1.5"
+                            {...props}
+                          />
+                        ),
+                        li: ({ node: _node, ...props }) => (
+                          <li className="text-xs" {...props} />
+                        ),
+                        strong: ({ node: _node, ...props }) => (
+                          <strong
+                            className="font-semibold text-earth-maroon"
+                            {...props}
+                          />
+                        ),
+                      }}
+                    >
+                      {msg.content}
+                    </ReactMarkdown>
+
+                    {msg.recommendedDishes?.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleLoadRecommendedToWheel(msg.recommendedDishes)
+                        }
+                        className="mt-2.5 w-full bg-earth-rust text-white font-bold text-[11px] py-1.5 px-3 rounded-full hover:bg-earth-maroon transition-colors"
+                      >
+                        Load {msg.recommendedDishes.length} Picks onto Wheel
+                      </button>
+                    )}
+
+                    {msg.generatedCollection && (
+                      <div className="mt-2.5">
+                        {msg.savedSuccess ? (
+                          <p className="text-[11px] font-bold text-emerald-700">
+                            Saved to My Collections!
+                          </p>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={savingIndex === idx}
+                            onClick={() =>
+                              handleSaveGeneratedCollection(
+                                idx,
+                                msg.generatedCollection
+                              )
+                            }
+                            className="w-full bg-earth-rust text-white font-bold text-[11px] py-1.5 px-3 rounded-full hover:bg-earth-maroon transition-colors disabled:opacity-50"
+                          >
+                            {savingIndex === idx
+                              ? "Saving..."
+                              : "Save as Collection"}
+                          </button>
+                        )}
+                        {msg.saveError && (
+                          <p className="text-[10px] text-red-600 mt-1">
+                            {msg.saveError}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -231,11 +372,7 @@ export default function ChatDialog({ isOpen, onClose }) {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               disabled={isLoading || isLimitReached}
-              placeholder={
-                isLimitReached
-                  ? "Daily limit reached..."
-                  : "Ask for dinner or snack ideas..."
-              }
+              placeholder={placeholderText}
               className="flex-1 bg-earth-beige/40 border border-earth-rust/20 rounded-full px-3.5 py-2 text-xs text-earth-maroon placeholder:text-earth-maroon/55 focus:outline-none focus:border-earth-rust focus:ring-2 focus:ring-earth-rust/20 disabled:opacity-50"
             />
             <button

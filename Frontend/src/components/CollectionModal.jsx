@@ -10,11 +10,13 @@ export default function CollectionModal({
 }) {
   const updateCollection = useCollectionStore((state) => state.updateCollection);
   const [name, setName] = useState("");
+  const [isShared, setIsShared] = useState(false);
   const [submitError, setSubmitError] = useState("");
 
   useEffect(() => {
     if (isOpen) {
       setName(initialCollection?.name || "");
+      setIsShared(Boolean(initialCollection?.isShared));
       setSubmitError("");
     }
   }, [initialCollection, isOpen]);
@@ -24,7 +26,11 @@ export default function CollectionModal({
     if (!name.trim() || !initialCollection) return;
 
     setSubmitError("");
-    const result = await updateCollection(initialCollection.id, name.trim());
+    const result = await updateCollection(
+      initialCollection.id,
+      name.trim(),
+      isShared
+    );
     if (result && result.success === false) {
       setSubmitError(result.error || "Something went wrong. Please try again.");
       return;
@@ -36,7 +42,7 @@ export default function CollectionModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Rename Collection"
+      title="Edit Collection"
       icon={<BookMenuIcon className="w-3.5 h-3.5" />}
       maxWidth="max-w-sm"
       ariaLabelledBy="collection-modal-title"
@@ -59,6 +65,19 @@ export default function CollectionModal({
             placeholder="e.g. Late Night Cravings"
             required
           />
+
+          <label className="mt-3 flex items-center gap-2.5 text-xs text-earth-maroon cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={isShared}
+              onChange={(e) => setIsShared(e.target.checked)}
+              className="rounded border-earth-rust/40 text-earth-rust focus:ring-earth-rust"
+            />
+            <span className="font-medium">
+              Share publicly (anyone with link can view &amp; copy)
+            </span>
+          </label>
+
           {submitError && (
             <p className="text-red-600 text-xs bg-red-50 p-2.5 rounded-xl border border-red-200 mt-2">
               {submitError}

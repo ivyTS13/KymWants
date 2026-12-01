@@ -41,6 +41,14 @@ namespace KymWantsAPI.Presentation.Controllers
             return Ok(result);
         }
 
+        [HttpGet("shared/{id:guid}")]
+        [AllowAnonymous]
+        public async Task<ActionResult<CollectionResponseDto>> GetSharedById(Guid id, CancellationToken cancellationToken)
+        {
+            var result = await _collectionService.GetSharedByIdAsync(id, cancellationToken);
+            return Ok(result);
+        }
+
         [HttpGet("me")]
         public async Task<ActionResult<List<CollectionResponseDto>>> GetMyCollections(CancellationToken cancellationToken)
         {
@@ -63,6 +71,22 @@ namespace KymWantsAPI.Presentation.Controllers
             var userId = GetCurrentUserId();
             var created = await _collectionService.CreateAsync(dto, userId, cancellationToken);
             return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
+        }
+
+        [HttpPost("from-list")]
+        public async Task<ActionResult<CollectionResponseDto>> CreateFromList([FromBody] CreateCollectionFromListDto dto, CancellationToken cancellationToken)
+        {
+            var userId = GetCurrentUserId();
+            var created = await _collectionService.CreateFromListAsync(dto, userId, cancellationToken);
+            return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
+        }
+
+        [HttpPost("{id:guid}/fork")]
+        public async Task<ActionResult<CollectionResponseDto>> Fork(Guid id, CancellationToken cancellationToken)
+        {
+            var userId = GetCurrentUserId();
+            var forked = await _collectionService.ForkAsync(id, userId, cancellationToken);
+            return CreatedAtAction(nameof(GetById), new { id = forked.Id }, forked);
         }
 
         [HttpPut("{id:guid}")]

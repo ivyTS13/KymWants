@@ -50,11 +50,11 @@ export default function Modal({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-earth-maroon/40 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150"
     >
       <div
-        className={`bg-white rounded-3xl border border-earth-rust/15 shadow-2xl w-full ${maxWidth} my-8 overflow-hidden transform animate-in zoom-in-95 duration-150 ${className}`}
+        className={`bg-white rounded-3xl border border-earth-rust/15 shadow-2xl w-full ${maxWidth} my-8 overflow-visible transform animate-in zoom-in-95 duration-150 ${className}`}
       >
         {/* Header if title or close button is provided */}
         {(title || showCloseButton) && (
-          <div className="flex items-center justify-between px-6 py-4.5 border-b border-earth-rust/10 bg-earth-beige/30">
+          <div className="flex items-center justify-between px-6 py-4.5 border-b border-earth-rust/10 bg-earth-beige/30 rounded-t-3xl">
             <div className="flex items-center gap-2.5 text-earth-maroon min-w-0">
               {icon && (
                 <div className="w-7 h-7 rounded-lg bg-earth-rust/10 text-earth-rust flex items-center justify-center shrink-0">

@@ -1,7 +1,9 @@
 using Microsoft.OpenApi.Models;
 using KymWantsAPI.Application.Services;
 using KymWantsAPI.Infrastructure.DependencyInjection;
+using KymWantsAPI.Presentation.Hubs;
 using KymWantsAPI.Presentation.Middleware;
+using KymWantsAPI.Presentation.Services;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -13,6 +15,12 @@ builder.Services.AddProblemDetails();
 builder.Services.AddApplicationServices();
 builder.Services.AddInfrastructureService(builder.Configuration);
 builder.Services.AddControllers();
+builder.Services.AddSignalR(options =>
+{
+    options.MaximumReceiveMessageSize = 32 * 1024;
+    options.EnableDetailedErrors = builder.Environment.IsDevelopment();
+});
+builder.Services.AddHostedService<SpinRoomCleanupService>();
 builder.Services.AddEndpointsApiExplorer();
 
 // 1. Configure Swagger Generator to declare Cookie Authentication
@@ -120,6 +128,7 @@ app.MapGet("/healthz", (HttpContext context) =>
     return Results.Ok(new { status = "healthy" });
 }).ExcludeFromDescription();
 app.MapControllers();
+app.MapHub<SpinRoomHub>("/api/hubs/spin-room");
 app.Run();
 
 // Exposes the entry point to the integration test project (WebApplicationFactory<Program>).

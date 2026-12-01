@@ -19,6 +19,7 @@ namespace KymWantsAPI.Infrastructure.KymContext
         public DbSet<Collection> Collections { get; set; }
         public DbSet<CollectionDish> CollectionDishes { get; set; }
         public DbSet<DocumentChunk> DocumentChunks { get; set; }
+        public DbSet<SpinHistory> SpinHistories { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -68,6 +69,21 @@ namespace KymWantsAPI.Infrastructure.KymContext
 
             modelBuilder.Entity<Collection>()
                 .HasIndex(c => c.UserId);
+
+            modelBuilder.Entity<SpinHistory>()
+                .HasIndex(sh => new { sh.UserId, sh.AcceptedAtUtc });
+
+            modelBuilder.Entity<SpinHistory>()
+                .HasOne(sh => sh.User)
+                .WithMany()
+                .HasForeignKey(sh => sh.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<SpinHistory>()
+                .HasOne(sh => sh.Dish)
+                .WithMany()
+                .HasForeignKey(sh => sh.DishId)
+                .OnDelete(DeleteBehavior.SetNull);
 
             // 3. RELATIONSHIPS & DELETE BEHAVIORS
             modelBuilder.Entity<Collection>()

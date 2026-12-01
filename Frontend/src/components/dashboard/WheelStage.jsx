@@ -5,6 +5,12 @@ export default function WheelStage({
   wheelDishes,
   onWinnerSelected,
   mobileView,
+  wheelRef,
+  avoidRecentRepeats = true,
+  onToggleAvoidRecentRepeats,
+  historyCount = 0,
+  onOpenRecentMeals,
+  onOpenGroupRoom,
 }) {
   return (
     <div
@@ -12,6 +18,41 @@ export default function WheelStage({
         mobileView === "wheel" ? "flex" : "hidden lg:flex"
       }`}
     >
+      {/* Top utility pills */}
+      <div className="z-10 flex flex-wrap items-center justify-center gap-2 mb-4">
+        {onToggleAvoidRecentRepeats && (
+          <label className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/85 border border-earth-rust/15 text-[11px] font-semibold text-earth-maroon cursor-pointer shadow-xs">
+            <input
+              type="checkbox"
+              checked={avoidRecentRepeats}
+              onChange={(e) => onToggleAvoidRecentRepeats(e.target.checked)}
+              className="rounded border-earth-rust/40 text-earth-rust focus:ring-earth-rust"
+            />
+            <span>Avoid recent repeats</span>
+          </label>
+        )}
+
+        {onOpenRecentMeals && (
+          <button
+            type="button"
+            onClick={onOpenRecentMeals}
+            className="px-3 py-1 rounded-full bg-white/85 border border-earth-rust/15 text-[11px] font-bold text-earth-maroon hover:text-earth-rust transition-colors shadow-xs"
+          >
+            Recent Meals ({historyCount})
+          </button>
+        )}
+
+        {onOpenGroupRoom && (
+          <button
+            type="button"
+            onClick={onOpenGroupRoom}
+            className="px-3 py-1 rounded-full bg-earth-rust/10 border border-earth-rust/20 text-[11px] font-bold text-earth-rust hover:bg-earth-rust hover:text-white transition-colors shadow-xs"
+          >
+            Join Group Room
+          </button>
+        )}
+      </div>
+
       {wheelDishes.length > 0 ? (
         <div className="z-10 flex flex-col items-center w-full max-w-lg">
           <div className="text-center mb-6">
@@ -26,6 +67,7 @@ export default function WheelStage({
           </div>
 
           <FortuneWheel
+            ref={wheelRef}
             dishes={wheelDishes}
             onWinnerSelected={onWinnerSelected}
           />

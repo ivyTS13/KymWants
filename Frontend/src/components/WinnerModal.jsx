@@ -1,7 +1,25 @@
 import Modal from "./ui/Modal";
 import { SparklesIcon, UtensilsIcon } from "./icons/UiIcons";
 
-export default function WinnerModal({ dish, onClose }) {
+export default function WinnerModal({
+  dish,
+  onClose,
+  onAcceptWinner,
+  onSpinAgain,
+  canSpinAgain = false,
+}) {
+  const mapsUrl = dish?.name
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(dish.name)}`
+    : "#";
+
+  const handleAccept = () => {
+    if (onAcceptWinner && dish) {
+      onAcceptWinner(dish);
+    } else {
+      onClose?.();
+    }
+  };
+
   return (
     <Modal
       isOpen={Boolean(dish)}
@@ -11,7 +29,6 @@ export default function WinnerModal({ dish, onClose }) {
       ariaLabelledBy="winner-modal-title"
     >
       <div className="p-6 text-center relative overflow-hidden">
-        {/* Soft decorative background glow */}
         <div
           aria-hidden="true"
           className="absolute -top-12 -right-12 w-32 h-32 rounded-full bg-earth-rust/10 blur-2xl pointer-events-none"
@@ -28,7 +45,6 @@ export default function WinnerModal({ dish, onClose }) {
           </button>
         </div>
 
-        {/* Celebratory Badge */}
         <div
           aria-hidden="true"
           className="w-14 h-14 rounded-2xl bg-earth-rust/10 text-earth-rust mx-auto flex items-center justify-center mb-3 shadow-xs border border-earth-rust/20"
@@ -40,7 +56,6 @@ export default function WinnerModal({ dish, onClose }) {
           Today's Pick
         </span>
 
-        {/* Dish image preview if available */}
         {dish?.profileImageUrl && (
           <div className="w-24 h-24 mx-auto my-3 rounded-2xl overflow-hidden border border-earth-rust/20 shadow-sm">
             <img
@@ -59,7 +74,7 @@ export default function WinnerModal({ dish, onClose }) {
         </h2>
 
         {dish?.categoryName && (
-          <p className="text-xs text-earth-maroon/60 mb-5">
+          <p className="text-xs text-earth-maroon/60 mb-3">
             Category:{" "}
             <span className="font-semibold text-earth-maroon/80">
               {dish.categoryName}
@@ -67,15 +82,36 @@ export default function WinnerModal({ dish, onClose }) {
           </p>
         )}
 
-        <div className="mt-5">
+        <div className="mt-5 flex flex-col gap-2">
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleAccept}
             className="w-full inline-flex items-center justify-center gap-2 bg-earth-rust hover:bg-earth-maroon text-white font-bold text-sm py-3 rounded-full transition-all duration-150 shadow-sm hover:shadow-md transform active:scale-95 focus:outline-none focus:ring-2 focus:ring-earth-rust"
           >
             <UtensilsIcon className="w-4 h-4" />
             <span>Sounds Great, Let's Eat</span>
           </button>
+
+          <div className="flex gap-2">
+            {canSpinAgain && onSpinAgain && (
+              <button
+                type="button"
+                onClick={() => onSpinAgain(dish)}
+                className="flex-1 bg-earth-beige/70 hover:bg-earth-beige text-earth-maroon font-bold text-xs py-2.5 px-3 rounded-full transition-colors border border-earth-rust/15"
+              >
+                Spin Again (Exclude)
+              </button>
+            )}
+
+            <a
+              href={mapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-1 inline-flex items-center justify-center bg-white hover:bg-earth-beige/50 text-earth-rust font-bold text-xs py-2.5 px-3 rounded-full transition-colors border border-earth-rust/25"
+            >
+              Find Nearby
+            </a>
+          </div>
         </div>
       </div>
     </Modal>

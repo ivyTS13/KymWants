@@ -16,6 +16,7 @@ namespace KymWantsAPI.Application.Services
         private readonly ICacheService _cacheService;
         private readonly IValidator<CreateCollectionDto> _createValidator;
         private readonly IValidator<UpdateCollectionDto> _updateValidator;
+        private readonly IValidator<CreateCollectionFromListDto> _createFromListValidator;
 
         public CollectionService(
             ICollectionRepository collectionRepository,
@@ -23,7 +24,8 @@ namespace KymWantsAPI.Application.Services
             ICacheService cacheService,
             ILogger<CollectionService> logger,
             IValidator<CreateCollectionDto> createValidator,
-            IValidator<UpdateCollectionDto> updateValidator)
+            IValidator<UpdateCollectionDto> updateValidator,
+            IValidator<CreateCollectionFromListDto>? createFromListValidator = null)
         {
             _collectionRepository = collectionRepository;
             _cacheService = cacheService;
@@ -31,12 +33,24 @@ namespace KymWantsAPI.Application.Services
             _logger = logger;
             _createValidator = createValidator;
             _updateValidator = updateValidator;
+            _createFromListValidator = createFromListValidator ?? new Validators.CreateCollectionFromListDtoValidator();
         }
 
         public async Task<List<CollectionResponseDto>> GetAllSharedAsync(CancellationToken cancellationToken = default)
         {
             var collections = await _collectionRepository.GetAllSharedAsync(cancellationToken);
             return _mapper.Map<List<CollectionResponseDto>>(collections);
+        }
+
+        public async Task<CollectionResponseDto> GetSharedByIdAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            var collection = await _collectionRepository.GetByIdAsync(id, cancellationToken);
+            if (collection == null || !collection.IsShared)
+            {
+                throw new NotFoundException("Shared collection not found.");
+            }
+
+            return _mapper.Map<CollectionResponseDto>(collection);
         }
 
         public async Task<List<CollectionResponseDto>> GetMyCollectionsAsync(Guid userId, CancellationToken cancellationToken = default)
@@ -106,6 +120,90 @@ namespace KymWantsAPI.Application.Services
             return _mapper.Map<CollectionResponseDto>(result!);
         }
 
+        public async Task<CollectionResponseDto> CreateFromListAsync(CreateCollectionFromListDto dto, Guid userId, CancellationToken cancellationToken = default)
+        {
+            await _createFromListValidator.ValidateAndThrowAsync(dto, cancellationToken);
+
+            _logger.LogInformation("Creating collection '{Name}' from bulk list ({Count} dishes) for user ID {UserId}",
+                dto.Name, dto.Dishes.Count, userId);
+
+            var collection = new Collection
+            {
+                Id = Guid.NewGuid(),
+                Name = dto.Name.Trim(),
+                IsShared = dto.IsShared ?? false,
+                UserId = userId
+            };
+
+            var dishes = dto.Dishes.Select(item => new Dish
+            {
+                Id = Guid.NewGuid(),
+                Name = item.Name.Trim(),
+                Description = string.IsNullOrWhiteSpace(item.Description) ? null : item.Description.Trim(),
+                CategoryId = item.CategoryId is >= 1 and <= 6 ? item.CategoryId : 1,
+                PriceTier = item.PriceTier,
+                PrepMinutes = item.PrepMinutes,
+                Tags = NormalizeTags(item.Tags),
+                CreatedByUserId = userId
+            }).ToList();
+
+            var created = await _collectionRepository.CreateWithDishesAsync(collection, dishes, cancellationToken);
+            var result = await _collectionRepository.GetByIdAsync(created.Id, cancellationToken);
+            await _cacheService.InvalidateUserCacheAsync(userId, cancellationToken);
+
+            return _mapper.Map<CollectionResponseDto>(result ?? created);
+        }
+
+        public async Task<CollectionResponseDto> ForkAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+        {
+            var source = await _collectionRepository.GetByIdAsync(id, cancellationToken);
+            if (source == null)
+            {
+                throw new NotFoundException("Collection not found.");
+            }
+
+            if (!source.IsShared && source.UserId != userId)
+            {
+                throw new ForbiddenException("You do not have permission to fork this private collection.");
+            }
+
+            const string suffix = " (Copy)";
+            var baseName = source.Name.Length + suffix.Length > 100
+                ? source.Name[..(100 - suffix.Length)]
+                : source.Name;
+
+            var clonedCollection = new Collection
+            {
+                Id = Guid.NewGuid(),
+                Name = $"{baseName}{suffix}",
+                IsShared = false,
+                UserId = userId
+            };
+
+            var clonedDishes = source.CollectionDishes
+                .Select(cd => cd.Dish)
+                .Where(d => d != null)
+                .Select(d => new Dish
+                {
+                    Id = Guid.NewGuid(),
+                    Name = d.Name,
+                    Description = d.Description,
+                    CategoryId = d.CategoryId,
+                    ProfileImageUrl = d.ProfileImageUrl,
+                    PriceTier = d.PriceTier,
+                    PrepMinutes = d.PrepMinutes,
+                    Tags = d.Tags?.ToList() ?? new List<string>(),
+                    CreatedByUserId = userId
+                })
+                .ToList();
+
+            var created = await _collectionRepository.CreateWithDishesAsync(clonedCollection, clonedDishes, cancellationToken);
+            var hydrated = await _collectionRepository.GetByIdAsync(created.Id, cancellationToken);
+            await _cacheService.InvalidateUserCacheAsync(userId, cancellationToken);
+
+            return _mapper.Map<CollectionResponseDto>(hydrated ?? created);
+        }
+
         public async Task<CollectionResponseDto> UpdateAsync(Guid id, UpdateCollectionDto dto, Guid userId, CancellationToken cancellationToken = default)
         {
             await _updateValidator.ValidateAndThrowAsync(dto, cancellationToken);
@@ -151,5 +249,15 @@ namespace KymWantsAPI.Application.Services
             await _collectionRepository.DeleteAsync(id, cancellationToken);
             await _cacheService.InvalidateUserCacheAsync(userId, cancellationToken);
         }
+
+        private static List<string> NormalizeTags(IEnumerable<string>? tags) =>
+            tags == null
+                ? new List<string>()
+                : tags.Select(t => t?.Trim())
+                      .Where(t => !string.IsNullOrWhiteSpace(t))
+                      .Select(t => t!)
+                      .Distinct(StringComparer.OrdinalIgnoreCase)
+                      .Take(10)
+                      .ToList();
     }
 }

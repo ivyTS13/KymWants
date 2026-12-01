@@ -1,6 +1,4 @@
-﻿
-
-using KymWantsAPI.Application.DTOs;
+﻿using KymWantsAPI.Application.DTOs;
 using KymWantsAPI.Domain.Models;
 using Mapster;
 
@@ -18,18 +16,22 @@ namespace KymWantsAPI.Application.Mappings
                   .Map(dest => dest.IsShared, src => src.IsShared ?? false);
         }
     }
+
     public class DishMappingConfig : IRegister
     {
         public void Register(TypeAdapterConfig config)
         {
             config.NewConfig<Dish, DishResponseDto>()
-                  .Map(dest => dest.CategoryName, src => src.Category != null ? src.Category.Name : string.Empty);
+                  .Map(dest => dest.CategoryName, src => src.Category != null ? src.Category.Name : string.Empty)
+                  .Map(dest => dest.Tags, src => src.Tags ?? new List<string>());
 
             config.NewConfig<CreateDishDto, Dish>()
                 .Map(des => des.CategoryId, src => src.CategoryId)
-               .Ignore(dest => dest.ProfileImageUrl);
+                .Map(dest => dest.Tags, src => src.Tags ?? new List<string>())
+                .Ignore(dest => dest.ProfileImageUrl);
 
             config.NewConfig<UpdateDishDto, Dish>()
+                .Map(dest => dest.Tags, src => src.Tags ?? new List<string>())
                 .Ignore(dest => dest.ProfileImageUrl);
         }
     }

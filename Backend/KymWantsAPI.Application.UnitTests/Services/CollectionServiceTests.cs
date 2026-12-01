@@ -181,5 +181,86 @@ namespace KymWantsAPI.Application.UnitTests.Services
 
             result.Should().HaveCount(1);
         }
+
+        [Fact]
+        public async Task CreateFromList_CreatesCollectionWithDishes_AndInvalidatesCache()
+        {
+            _repo.CreateWithDishesAsync(Arg.Any<Collection>(), Arg.Any<List<Dish>>(), Arg.Any<CancellationToken>())
+                 .Returns(ci => ci.Arg<Collection>());
+            _repo.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                 .Returns(ci => new Collection
+                 {
+                     Id = ci.Arg<Guid>(),
+                     Name = "Quick Menu",
+                     UserId = _owner,
+                     User = new User { DisplayName = "Owner" },
+                     CollectionDishes = new List<CollectionDish>
+                     {
+                         new() { Dish = new Dish { Id = Guid.NewGuid(), Name = "Pho", Category = new Category { Id = 1, Name = "Main Course" } } }
+                     }
+                 });
+
+            var dto = new CreateCollectionFromListDto(
+                "Quick Menu",
+                false,
+                new List<BulkDishItemDto> { new("Pho", 1, "Beef noodle soup", 1, 20, new List<string> { "warm" }) });
+
+            var result = await _sut.CreateFromListAsync(dto, _owner);
+
+            result.Name.Should().Be("Quick Menu");
+            result.Dishes.Should().HaveCount(1);
+            await _repo.Received(1).CreateWithDishesAsync(
+                Arg.Is<Collection>(c => c.UserId == _owner && c.Name == "Quick Menu"),
+                Arg.Is<List<Dish>>(d => d.Count == 1 && d[0].Name == "Pho" && d[0].PrepMinutes == 20),
+                Arg.Any<CancellationToken>());
+            await _cache.Received(1).InvalidateUserCacheAsync(_owner, Arg.Any<CancellationToken>());
+        }
+
+        [Fact]
+        public async Task GetSharedById_Throws_NotFound_WhenPrivate()
+        {
+            var c = NewCollection(shared: false);
+            _repo.GetByIdAsync(c.Id, Arg.Any<CancellationToken>()).Returns(c);
+
+            var act = () => _sut.GetSharedByIdAsync(c.Id);
+
+            await act.Should().ThrowAsync<NotFoundException>();
+        }
+
+        [Fact]
+        public async Task Fork_ClonesSharedCollection_ForAnotherUser()
+        {
+            var source = NewCollection(shared: true);
+            source.CollectionDishes.Add(new CollectionDish
+            {
+                CollectionId = source.Id,
+                DishId = Guid.NewGuid(),
+                Dish = new Dish { Id = Guid.NewGuid(), Name = "Banh Mi", CategoryId = 1, Category = new Category { Id = 1, Name = "Main Course" }, Tags = new List<string> { "crispy" } }
+            });
+            _repo.GetByIdAsync(source.Id, Arg.Any<CancellationToken>()).Returns(source);
+            _repo.CreateWithDishesAsync(Arg.Any<Collection>(), Arg.Any<List<Dish>>(), Arg.Any<CancellationToken>())
+                 .Returns(ci => ci.Arg<Collection>());
+
+            var result = await _sut.ForkAsync(source.Id, _other);
+
+            result.Name.Should().Be("C (Copy)");
+            result.IsShared.Should().BeFalse();
+            await _repo.Received(1).CreateWithDishesAsync(
+                Arg.Is<Collection>(c => c.UserId == _other && !c.IsShared),
+                Arg.Is<List<Dish>>(d => d.Count == 1 && d[0].CreatedByUserId == _other && d[0].Name == "Banh Mi"),
+                Arg.Any<CancellationToken>());
+            await _cache.Received(1).InvalidateUserCacheAsync(_other, Arg.Any<CancellationToken>());
+        }
+
+        [Fact]
+        public async Task Fork_Throws_Forbidden_WhenPrivateAndNotOwner()
+        {
+            var source = NewCollection(shared: false);
+            _repo.GetByIdAsync(source.Id, Arg.Any<CancellationToken>()).Returns(source);
+
+            var act = () => _sut.ForkAsync(source.Id, _other);
+
+            await act.Should().ThrowAsync<ForbiddenException>();
+        }
     }
 }

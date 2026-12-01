@@ -55,6 +55,9 @@ namespace KymWantsAPI.IntegrationTests
         public IEmailService Email { get; } = Substitute.For<IEmailService>();
         public ICollectionService Collections { get; } = Substitute.For<ICollectionService>();
         public IRagChatService Chat { get; } = Substitute.For<IRagChatService>();
+        public IFoodConciergeService Concierge { get; } = Substitute.For<IFoodConciergeService>();
+        public ISpinHistoryService SpinHistory { get; } = Substitute.For<ISpinHistoryService>();
+        public ISpinRoomStore SpinRooms { get; } = Substitute.For<ISpinRoomStore>();
         public IDocumentRepository Documents { get; } = Substitute.For<IDocumentRepository>();
         public IDocumentIngestionService Ingestion { get; } = Substitute.For<IDocumentIngestionService>();
 
@@ -68,6 +71,9 @@ namespace KymWantsAPI.IntegrationTests
                 Replace(services, Email);
                 Replace(services, Collections);
                 Replace(services, Chat);
+                Replace(services, Concierge);
+                Replace(services, SpinHistory);
+                Replace(services, SpinRooms);
                 Replace(services, Documents);
                 Replace(services, Ingestion);
             });
