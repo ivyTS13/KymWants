@@ -1,7 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import FortuneWheel from '../components/FortuneWheel';
-import { calculateWinnerIndex, SPIN_DURATION_MS } from '../utils/wheelMath';
+import {
+  calculateWinnerIndex,
+  computeWheelSegments,
+  SPIN_DURATION_MS,
+} from '../utils/wheelMath';
 
 describe('FortuneWheel logic', () => {
   it('has consistent spin duration', () => {
@@ -36,6 +40,26 @@ describe('FortuneWheel logic', () => {
 
   it('handles 0 slices safely', () => {
     expect(calculateWinnerIndex(100, 0)).toBe(0);
+  });
+
+  it('computes proportional segment degrees for weighted dishes', () => {
+    const weighted = [
+      { id: '1', name: 'Pho', weight: 2 },
+      { id: '2', name: 'Boba', weight: 1 },
+      { id: '3', name: 'Salad', weight: 1 },
+    ];
+    const segments = computeWheelSegments(weighted);
+    expect(segments[0].startDeg).toBe(0);
+    expect(segments[0].endDeg).toBe(180);
+    expect(segments[1].startDeg).toBe(180);
+    expect(segments[1].endDeg).toBe(270);
+    expect(segments[2].startDeg).toBe(270);
+    expect(segments[2].endDeg).toBe(360);
+
+    // winningAngle = (360 - 200) = 160 -> belongs to segment 0 (0..180)
+    expect(calculateWinnerIndex(200, weighted)).toBe(0);
+    // winningAngle = (360 - 100) = 260 -> belongs to segment 1 (180..270)
+    expect(calculateWinnerIndex(100, weighted)).toBe(1);
   });
 });
 

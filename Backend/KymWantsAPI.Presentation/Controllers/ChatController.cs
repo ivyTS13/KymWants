@@ -1,7 +1,15 @@
-﻿using KymWantsAPI.Application.DTOs;
+﻿using FluentValidation;
+using KymWantsAPI.Application.DTOs;
 using KymWantsAPI.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace KymWantsAPI.Presentation.Controllers
 {
@@ -10,37 +18,151 @@ namespace KymWantsAPI.Presentation.Controllers
     [Route("api/[controller]")]
     public class ChatController : ControllerBase
     {
-        private readonly IRagChatService _ragChatService;
+        private static readonly JsonSerializerOptions SseJsonOptions = new()
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+        };
 
-        public ChatController(IRagChatService ragChatService)
+        private readonly IRagChatService _ragChatService;
+        private readonly IFoodConciergeService _foodConciergeService;
+        private readonly IValidator<ChatRequestDto> _validator;
+        private readonly ILogger<ChatController> _logger;
+
+        public ChatController(
+            IRagChatService ragChatService,
+            IFoodConciergeService foodConciergeService,
+            IValidator<ChatRequestDto> validator,
+            ILogger<ChatController> logger)
         {
             _ragChatService = ragChatService;
+            _foodConciergeService = foodConciergeService;
+            _validator = validator;
+            _logger = logger;
+        }
+
+        private Guid GetCurrentUserId()
+        {
+            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                           ?? User.FindFirst("sub")?.Value;
+
+            if (Guid.TryParse(userIdClaim, out var userId))
+            {
+                return userId;
+            }
+
+            throw new UnauthorizedAccessException("User ID claim missing or invalid.");
+        }
+
+        private string ResolveClientKey()
+        {
+            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                           ?? User.FindFirst("sub")?.Value;
+            if (!string.IsNullOrWhiteSpace(userIdClaim))
+            {
+                return $"user:{userIdClaim}";
+            }
+
+            return Request.Headers["X-Client-IP"].FirstOrDefault()?.Trim()
+                ?? HttpContext.Connection.RemoteIpAddress?.ToString()
+                ?? "unknown_client";
         }
 
         [HttpPost("ask")]
-        public async Task<IActionResult> Ask([FromBody] ChatRequestDto request)
+        public async Task<IActionResult> Ask([FromBody] ChatRequestDto request, CancellationToken cancellationToken)
         {
-            if (string.IsNullOrWhiteSpace(request.Question))
+            await _validator.ValidateAndThrowAsync(request, cancellationToken);
+
+            var response = await _ragChatService.AskAsync(request.Question, ResolveClientKey(), cancellationToken);
+            return Ok(response);
+        }
+
+        [HttpPost("ask/stream")]
+        public async Task AskStream([FromBody] ChatRequestDto request, CancellationToken cancellationToken)
+        {
+            await _validator.ValidateAndThrowAsync(request, cancellationToken);
+
+            await using var enumerator = _ragChatService
+                .AskStreamAsync(request.Question, ResolveClientKey(), cancellationToken)
+                .GetAsyncEnumerator(cancellationToken);
+
+            // Advance once BEFORE setting SSE headers so 400/429 exceptions flow through GlobalExceptionHandler cleanly.
+            var hasMore = await enumerator.MoveNextAsync();
+
+            HttpContext.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+            Response.ContentType = "text/event-stream; charset=utf-8";
+            Response.Headers.CacheControl = "no-cache, no-store";
+            Response.Headers["X-Accel-Buffering"] = "no";
+
+            if (!hasMore)
             {
-                return BadRequest("Question cannot be empty.");
+                return;
             }
 
-            // Identify client by IP address (fallback to unknown)
-            var clientIp = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown_client";
+            await WriteSseChunkAsync(enumerator.Current, cancellationToken);
 
             try
             {
-                var response = await _ragChatService.AskAsync(request.Question, clientIp);
-                return Ok(response);
+                while (await enumerator.MoveNextAsync())
+                {
+                    await WriteSseChunkAsync(enumerator.Current, cancellationToken);
+                }
             }
-            catch (InvalidOperationException ex)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                return StatusCode(429, new { message = ex.Message }); // 429 Too Many Requests
+                // Client closed stream; exit cleanly.
             }
             catch (Exception ex)
             {
-                return StatusCode(500, new { message = "An error occurred while processing your request.", detail = ex.Message });
+                _logger.LogError(ex, "Error while streaming RAG chat SSE response.");
+                await WriteSseEventAsync(
+                    "error",
+                    new ChatStreamChunkDto("error", Message: "The assistant was interrupted. Please try again."),
+                    CancellationToken.None);
             }
+        }
+
+        private async Task WriteSseChunkAsync(ChatStreamChunkDto chunk, CancellationToken cancellationToken)
+        {
+            await WriteSseEventAsync(chunk.Type, chunk, cancellationToken);
+        }
+
+        private async Task WriteSseEventAsync(string eventName, object payload, CancellationToken cancellationToken)
+        {
+            var json = JsonSerializer.Serialize(payload, SseJsonOptions);
+            var frame = $"event: {eventName}\ndata: {json}\n\n";
+            var bytes = Encoding.UTF8.GetBytes(frame);
+            await Response.Body.WriteAsync(bytes, cancellationToken);
+            await Response.Body.FlushAsync(cancellationToken);
+        }
+
+        [HttpPost("recommend")]
+        public async Task<ActionResult<ConciergeRecommendResponseDto>> Recommend(
+            [FromBody] ConciergeRecommendRequestDto request,
+            CancellationToken cancellationToken)
+        {
+            var userId = GetCurrentUserId();
+            var response = await _foodConciergeService.RecommendFromUserDishesAsync(
+                userId,
+                request.Prompt,
+                ResolveClientKey(),
+                cancellationToken);
+            return Ok(response);
+        }
+
+        [HttpPost("generate-collection")]
+        public async Task<ActionResult<GenerateCollectionResponseDto>> GenerateCollection(
+            [FromBody] GenerateCollectionRequestDto request,
+            CancellationToken cancellationToken)
+        {
+            var userId = GetCurrentUserId();
+            var response = await _foodConciergeService.GenerateCollectionAsync(
+                userId,
+                request.Prompt,
+                request.DishCount,
+                ResolveClientKey(),
+                cancellationToken);
+            return Ok(response);
         }
     }
 }

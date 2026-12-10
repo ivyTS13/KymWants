@@ -2,6 +2,7 @@ import DishModal from "../DishModal";
 import CollectionModal from "../CollectionModal";
 import DeleteConfirmModal from "../DeleteConfirmModal";
 import WinnerModal from "../WinnerModal";
+import RecentMealsModal from "./RecentMealsModal";
 
 /**
  * Decoupled modal container for dashboard flows.
@@ -19,10 +20,16 @@ export default function DashboardModals({
   onConfirmDelete,
   winnerDish,
   onCloseWinnerModal,
+  onAcceptWinner,
+  onSpinAgain,
+  canSpinAgain,
+  isRecentMealsOpen,
+  onCloseRecentMeals,
+  spinHistory,
+  onDeleteHistoryEntry,
 }) {
   return (
     <>
-      {/* Dish Creation/Edit Modal */}
       <DishModal
         isOpen={Boolean(dishModal?.isOpen)}
         onClose={onCloseDishModal}
@@ -31,14 +38,12 @@ export default function DashboardModals({
         initialDish={dishModal?.dish}
       />
 
-      {/* Collection Edit Modal */}
       <CollectionModal
         isOpen={Boolean(collectionModal?.isOpen)}
         onClose={onCloseCollectionModal}
         initialCollection={collectionModal?.collection}
       />
 
-      {/* Delete Confirmation Modal */}
       <DeleteConfirmModal
         isOpen={Boolean(deleteTarget?.isOpen)}
         dishToDelete={deleteTarget?.type === "dish" ? deleteTarget.item : null}
@@ -50,8 +55,20 @@ export default function DashboardModals({
         onConfirm={onConfirmDelete}
       />
 
-      {/* Winner Popup Modal */}
-      <WinnerModal dish={winnerDish} onClose={onCloseWinnerModal} />
+      <WinnerModal
+        dish={winnerDish}
+        onClose={onCloseWinnerModal}
+        onAcceptWinner={onAcceptWinner}
+        onSpinAgain={onSpinAgain}
+        canSpinAgain={canSpinAgain}
+      />
+
+      <RecentMealsModal
+        isOpen={Boolean(isRecentMealsOpen)}
+        onClose={onCloseRecentMeals}
+        history={spinHistory}
+        onDeleteEntry={onDeleteHistoryEntry}
+      />
     </>
   );
 }

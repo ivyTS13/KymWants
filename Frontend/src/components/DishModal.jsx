@@ -1,7 +1,24 @@
 import { useState, useEffect } from "react";
 import useCollectionStore from "../store/useCollectionStore";
 import Modal from "./ui/Modal";
+import StyledSelect from "./ui/StyledSelect";
 import { UtensilsIcon } from "./icons/UiIcons";
+
+const CATEGORY_OPTIONS = [
+  { id: 1, name: "Main Course" },
+  { id: 2, name: "Appetizer" },
+  { id: 3, name: "Dessert" },
+  { id: 4, name: "Beverage" },
+  { id: 5, name: "Snack" },
+  { id: 6, name: "Side Dish" },
+];
+
+const PRICE_OPTIONS = [
+  { value: "", label: "Any" },
+  { value: "1", label: "$" },
+  { value: "2", label: "$$" },
+  { value: "3", label: "$$$" },
+];
 
 export default function DishModal({
   isOpen,
@@ -23,6 +40,9 @@ export default function DishModal({
     name: "",
     description: "",
     categoryId: 1,
+    priceTier: "",
+    prepMinutes: "",
+    tagsText: "",
     profileImage: null,
   });
   const [previewUrl, setPreviewUrl] = useState("");
@@ -31,10 +51,20 @@ export default function DishModal({
   useEffect(() => {
     if (isOpen) {
       if (initialDish) {
+        const matchedCat = CATEGORY_OPTIONS.find(
+          (c) => c.name === initialDish.categoryName
+        );
         setDish({
           name: initialDish.name || "",
           description: initialDish.description || "",
-          categoryId: initialDish.categoryId || 1,
+          categoryId: initialDish.categoryId || matchedCat?.id || 1,
+          priceTier: initialDish.priceTier ? String(initialDish.priceTier) : "",
+          prepMinutes: initialDish.prepMinutes
+            ? String(initialDish.prepMinutes)
+            : "",
+          tagsText: Array.isArray(initialDish.tags)
+            ? initialDish.tags.join(", ")
+            : "",
           profileImage: null,
         });
         setPreviewUrl(initialDish.profileImageUrl || "");
@@ -43,6 +73,9 @@ export default function DishModal({
           name: "",
           description: "",
           categoryId: 1,
+          priceTier: "",
+          prepMinutes: "",
+          tagsText: "",
           profileImage: null,
         });
         setPreviewUrl("");
@@ -72,12 +105,28 @@ export default function DishModal({
     e.preventDefault();
     if (!dish.name.trim()) return;
 
+    const tags = dish.tagsText
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .slice(0, 10);
+
+    const payload = {
+      name: dish.name,
+      description: dish.description,
+      categoryId: Number(dish.categoryId) || 1,
+      priceTier: dish.priceTier ? Number(dish.priceTier) : null,
+      prepMinutes: dish.prepMinutes ? Number(dish.prepMinutes) : null,
+      tags,
+      profileImage: dish.profileImage,
+    };
+
     setSubmitError("");
     let result;
     if (mode === "create" && collectionId) {
-      result = await createDish(collectionId, dish);
+      result = await createDish(collectionId, payload);
     } else if (mode === "edit" && initialDish) {
-      result = await updateDish(initialDish.id, dish);
+      result = await updateDish(initialDish.id, payload);
     }
 
     if (result && result.success === false) {
@@ -185,6 +234,88 @@ export default function DishModal({
             rows="2"
             className="w-full bg-earth-beige/30 border border-earth-rust/25 rounded-xl px-3.5 py-2.5 text-xs text-earth-maroon placeholder:text-earth-maroon/40 focus:outline-none focus:border-earth-rust focus:ring-2 focus:ring-earth-rust/20 resize-none leading-relaxed"
             placeholder="Flavor notes, where to buy, cravings..."
+          />
+        </div>
+
+        {/* Category & Optional Metadata */}
+        <div className="grid grid-cols-3 gap-2">
+          <div>
+            <span
+              id="dish-category-label"
+              className="block text-[11px] font-bold text-earth-maroon mb-1"
+            >
+              Category
+            </span>
+            <StyledSelect
+              id="dish-category"
+              ariaLabelledBy="dish-category-label"
+              value={dish.categoryId}
+              onChange={(val) =>
+                setDish((prev) => ({ ...prev, categoryId: Number(val) }))
+              }
+              options={CATEGORY_OPTIONS.map((c) => ({
+                value: c.id,
+                label: c.name,
+              }))}
+            />
+          </div>
+
+          <div>
+            <span
+              id="dish-price-label"
+              className="block text-[11px] font-bold text-earth-maroon mb-1"
+            >
+              Price
+            </span>
+            <StyledSelect
+              id="dish-price-tier"
+              ariaLabelledBy="dish-price-label"
+              value={dish.priceTier}
+              onChange={(val) =>
+                setDish((prev) => ({ ...prev, priceTier: String(val) }))
+              }
+              options={PRICE_OPTIONS}
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="dish-prep-minutes"
+              className="block text-[11px] font-bold text-earth-maroon mb-1"
+            >
+              Prep (min)
+            </label>
+            <input
+              id="dish-prep-minutes"
+              type="number"
+              min="1"
+              max="480"
+              value={dish.prepMinutes}
+              onChange={(e) =>
+                setDish((prev) => ({ ...prev, prepMinutes: e.target.value }))
+              }
+              placeholder="20"
+              className="w-full bg-earth-beige/35 border border-earth-rust/25 rounded-xl px-2.5 py-2.5 text-xs text-earth-maroon focus:outline-none focus:border-earth-rust"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label
+            htmlFor="dish-tags"
+            className="block text-[11px] font-bold text-earth-maroon mb-1"
+          >
+            Tags (comma-separated)
+          </label>
+          <input
+            id="dish-tags"
+            type="text"
+            value={dish.tagsText}
+            onChange={(e) =>
+              setDish((prev) => ({ ...prev, tagsText: e.target.value }))
+            }
+            placeholder="spicy, warm, quick, vegetarian"
+            className="w-full bg-earth-beige/30 border border-earth-rust/25 rounded-xl px-3.5 py-2 text-xs text-earth-maroon placeholder:text-earth-maroon/40 focus:outline-none focus:border-earth-rust"
           />
         </div>
 

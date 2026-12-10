@@ -1,3 +1,4 @@
+import { useState } from "react";
 import DraggableDishCard from "../DraggableDishCard";
 import { MagicWandIcon } from "../icons/UiIcons";
 
@@ -8,7 +9,35 @@ export default function QuickListForm({
   customDishes,
   selectedDishIds,
   onToggleDish,
+  isAuthenticated = false,
+  onSaveAsCollection,
 }) {
+  const [isSavingMode, setIsSavingMode] = useState(false);
+  const [collectionName, setCollectionName] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState("");
+
+  const handleSaveSubmit = async (e) => {
+    e.preventDefault();
+    if (!collectionName.trim() || !onSaveAsCollection || customDishes.length === 0) {
+      return;
+    }
+
+    setIsSaving(true);
+    setSaveMessage("");
+    const result = await onSaveAsCollection(collectionName.trim(), customDishes);
+    setIsSaving(false);
+
+    if (result?.success) {
+      setCollectionName("");
+      setIsSavingMode(false);
+      setSaveMessage("Saved to My Collections!");
+      setTimeout(() => setSaveMessage(""), 2500);
+    } else {
+      setSaveMessage(result?.error || "Failed to save collection.");
+    }
+  };
+
   return (
     <div
       role="tabpanel"
@@ -40,6 +69,50 @@ export default function QuickListForm({
           <MagicWandIcon className="w-3.5 h-3.5" />
           <span>Generate Dishes</span>
         </button>
+
+        {isAuthenticated && customDishes.length > 0 && onSaveAsCollection && (
+          isSavingMode ? (
+            <form onSubmit={handleSaveSubmit} className="flex gap-1.5 pt-1">
+              <input
+                type="text"
+                value={collectionName}
+                onChange={(e) => setCollectionName(e.target.value)}
+                placeholder="Collection name..."
+                aria-label="Collection name"
+                className="flex-1 min-w-0 bg-earth-beige/40 border border-earth-rust/25 rounded-full px-3 py-1.5 text-xs text-earth-maroon focus:outline-none focus:border-earth-rust"
+                required
+              />
+              <button
+                type="submit"
+                disabled={isSaving}
+                className="bg-earth-maroon text-white text-xs font-bold px-3 py-1.5 rounded-full hover:bg-earth-rust transition-colors disabled:opacity-50"
+              >
+                {isSaving ? "Saving..." : "Save"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsSavingMode(false)}
+                className="bg-earth-beige text-earth-maroon text-xs font-bold px-2.5 py-1.5 rounded-full"
+              >
+                ×
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsSavingMode(true)}
+              className="text-xs font-bold text-earth-rust bg-earth-rust/10 hover:bg-earth-rust/20 py-2 rounded-full transition-colors border border-earth-rust/20"
+            >
+              Save Quick List as Collection
+            </button>
+          )
+        )}
+
+        {saveMessage && (
+          <p className="text-[11px] font-semibold text-earth-rust text-center">
+            {saveMessage}
+          </p>
+        )}
       </div>
 
       {customDishes.length > 0 && (

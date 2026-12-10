@@ -109,6 +109,15 @@ const useCollectionStore = create((set, get) => ({
       formData.append("description", dishData.description || "");
       formData.append("categoryId", dishData.categoryId || 1);
       formData.append("collectionId", collectionId);
+      if (dishData.priceTier) {
+        formData.append("priceTier", dishData.priceTier);
+      }
+      if (dishData.prepMinutes) {
+        formData.append("prepMinutes", dishData.prepMinutes);
+      }
+      if (Array.isArray(dishData.tags)) {
+        dishData.tags.forEach((tag) => formData.append("tags", tag));
+      }
       if (dishData.profileImage) {
         formData.append("ProfileImageUrl", dishData.profileImage);
       }
@@ -168,6 +177,15 @@ const useCollectionStore = create((set, get) => ({
       formData.append("name", dishData.name);
       formData.append("description", dishData.description || "");
       formData.append("categoryId", dishData.categoryId || 1);
+      if (dishData.priceTier) {
+        formData.append("priceTier", dishData.priceTier);
+      }
+      if (dishData.prepMinutes) {
+        formData.append("prepMinutes", dishData.prepMinutes);
+      }
+      if (Array.isArray(dishData.tags)) {
+        dishData.tags.forEach((tag) => formData.append("tags", tag));
+      }
       if (dishData.profileImage) {
         formData.append("ProfileImageUrl", dishData.profileImage);
       }
@@ -219,31 +237,80 @@ const useCollectionStore = create((set, get) => ({
     }
   },
 
-  updateCollection: async (collectionId, newName) => {
+  updateCollection: async (collectionId, newName, isShared = null) => {
     try {
       const response = await apiClient.put(`/Collections/${collectionId}`, {
         name: newName,
-        isShared: false,
+        isShared,
       });
 
       const updatedCollection = response.data;
 
       set((state) => ({
         myCollections: state.myCollections.map((c) =>
-          c.id === collectionId ? { ...c, name: updatedCollection.name } : c
+          c.id === collectionId
+            ? { ...c, name: updatedCollection.name, isShared: updatedCollection.isShared }
+            : c
         ),
         sharedCollections: state.sharedCollections.map((c) =>
-          c.id === collectionId ? { ...c, name: updatedCollection.name } : c
+          c.id === collectionId
+            ? { ...c, name: updatedCollection.name, isShared: updatedCollection.isShared }
+            : c
         ),
         selectedCollection:
           state.selectedCollection?.id === collectionId
-            ? { ...state.selectedCollection, name: updatedCollection.name }
+            ? {
+                ...state.selectedCollection,
+                name: updatedCollection.name,
+                isShared: updatedCollection.isShared,
+              }
             : state.selectedCollection,
       }));
       return { success: true };
     } catch (error) {
       console.error("Failed to update collection", error);
       const errMsg = getErrorMessage(error, "Failed to update collection");
+      set({ error: errMsg });
+      return { success: false, error: errMsg };
+    }
+  },
+
+  saveQuickListAsCollection: async (name, dishes, isShared = false) => {
+    try {
+      const response = await apiClient.post("/Collections/from-list", {
+        name,
+        isShared,
+        dishes: dishes.map((d) => ({
+          name: d.name,
+          categoryId: d.categoryId || 1,
+          description: d.description || null,
+          priceTier: d.priceTier || null,
+          prepMinutes: d.prepMinutes || null,
+          tags: Array.isArray(d.tags) ? d.tags : [],
+        })),
+      });
+      set((state) => ({
+        myCollections: [...state.myCollections, response.data],
+      }));
+      return { success: true, collection: response.data };
+    } catch (error) {
+      console.error("Failed to save quick list", error);
+      const errMsg = getErrorMessage(error, "Failed to save collection");
+      set({ error: errMsg });
+      return { success: false, error: errMsg };
+    }
+  },
+
+  forkSharedCollection: async (collectionId) => {
+    try {
+      const response = await apiClient.post(`/Collections/${collectionId}/fork`);
+      set((state) => ({
+        myCollections: [...state.myCollections, response.data],
+      }));
+      return { success: true, collection: response.data };
+    } catch (error) {
+      console.error("Failed to fork collection", error);
+      const errMsg = getErrorMessage(error, "Failed to copy collection");
       set({ error: errMsg });
       return { success: false, error: errMsg };
     }

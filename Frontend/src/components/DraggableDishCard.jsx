@@ -2,7 +2,16 @@ import React, { memo } from "react";
 import { useDraggable } from "@dnd-kit/core";
 import { CheckIcon, UtensilsIcon, EditPencilIcon, TrashIcon } from "./icons/UiIcons";
 
-function DraggableDishCard({ dish, isSelected, onToggle, onEdit, onDelete }) {
+function DraggableDishCard({
+  dish,
+  isSelected,
+  onToggle,
+  onEdit,
+  onDelete,
+  lastEatenDays = null,
+  isBoosted = false,
+  onToggleBoost,
+}) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: dish.id,
     data: { type: "dish", dish },
@@ -14,6 +23,13 @@ function DraggableDishCard({ dish, isSelected, onToggle, onEdit, onDelete }) {
       if (!isDragging) onToggle(dish);
     }
   };
+
+  const recentLabel =
+    lastEatenDays === 0
+      ? "Today"
+      : lastEatenDays !== null && lastEatenDays <= 7
+        ? `${lastEatenDays}d ago`
+        : null;
 
   return (
     <div
@@ -44,7 +60,10 @@ function DraggableDishCard({ dish, isSelected, onToggle, onEdit, onDelete }) {
               type="button"
               aria-label="Edit dish"
               className="w-6 h-6 flex items-center justify-center rounded-full bg-white/80 backdrop-blur-xs text-earth-maroon hover:bg-white hover:text-earth-rust shadow-xs transition-colors"
-              onClick={(e) => { e.stopPropagation(); onEdit(dish); }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onEdit(dish);
+              }}
               onPointerDown={(e) => e.stopPropagation()}
             >
               <EditPencilIcon className="w-3 h-3" />
@@ -55,7 +74,10 @@ function DraggableDishCard({ dish, isSelected, onToggle, onEdit, onDelete }) {
               type="button"
               aria-label="Delete dish"
               className="w-6 h-6 flex items-center justify-center rounded-full bg-white/80 backdrop-blur-xs text-earth-maroon hover:bg-red-50 hover:text-red-600 shadow-xs transition-colors"
-              onClick={(e) => { e.stopPropagation(); onDelete(dish); }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete(dish);
+              }}
               onPointerDown={(e) => e.stopPropagation()}
             >
               <TrashIcon className="w-3 h-3" />
@@ -79,19 +101,60 @@ function DraggableDishCard({ dish, isSelected, onToggle, onEdit, onDelete }) {
         </div>
       )}
 
-      {/* Delicate gradient for clear text readability */}
       <div className="absolute inset-0 bg-gradient-to-t from-earth-maroon/80 via-earth-maroon/20 to-transparent pointer-events-none" />
 
-      {/* Selected Indicator Pill */}
+      {/* Selected / Boost Controls */}
       {isSelected && (
-        <div className="absolute top-2 right-2 z-10 bg-earth-rust text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 border border-white/50 backdrop-blur-xs animate-in zoom-in-75 duration-150">
-          <CheckIcon className="w-3 h-3" />
-          <span>Active</span>
+        <div className="absolute top-1.5 right-1.5 z-20 flex items-center gap-1">
+          {onToggleBoost && (
+            <button
+              type="button"
+              aria-label={`Boost ${dish.name} 2x weight`}
+              title="Toggle 2x craving weight"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleBoost(dish.id);
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded-full border shadow-xs transition-colors ${
+                isBoosted
+                  ? "bg-amber-400 text-earth-maroon border-white"
+                  : "bg-white/85 text-earth-maroon/70 border-earth-rust/20 hover:bg-white"
+              }`}
+            >
+              2x
+            </button>
+          )}
+          <div className="bg-earth-rust text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 border border-white/50 backdrop-blur-xs animate-in zoom-in-75 duration-150">
+            <CheckIcon className="w-3 h-3" />
+            <span>Active</span>
+          </div>
         </div>
       )}
 
-      {/* Dish Name */}
+      {/* Recent eaten / metadata micro-badge */}
+      {!isSelected && recentLabel && (
+        <div className="absolute top-1.5 right-1.5 z-10 bg-earth-maroon/75 text-white text-[9px] font-semibold px-1.5 py-0.5 rounded-full backdrop-blur-xs pointer-events-none">
+          {recentLabel}
+        </div>
+      )}
+
+      {/* Dish Name & Quick Metadata */}
       <div className="absolute bottom-0 left-0 right-0 p-2 pointer-events-none flex flex-col gap-0.5">
+        {(dish.priceTier || dish.prepMinutes) && (
+          <div className="flex gap-1 text-[9px] font-bold text-white/95">
+            {dish.priceTier && (
+              <span className="bg-black/35 px-1.5 py-0.2 rounded-full">
+                {"$".repeat(dish.priceTier)}
+              </span>
+            )}
+            {dish.prepMinutes && (
+              <span className="bg-black/35 px-1.5 py-0.2 rounded-full">
+                {dish.prepMinutes}m
+              </span>
+            )}
+          </div>
+        )}
         {dish.name && (
           <span className="self-start text-[10px] font-bold tracking-tight px-2 py-0.5 rounded-full bg-white/90 text-earth-maroon truncate max-w-full shadow-xs backdrop-blur-xs">
             {dish.name}
