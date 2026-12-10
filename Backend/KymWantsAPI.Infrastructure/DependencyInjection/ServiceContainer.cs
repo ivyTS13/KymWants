@@ -1,5 +1,6 @@
 ﻿using KymWantsAPI.Application.Interfaces;
 using KymWantsAPI.Infrastructure.KymContext;
+using KymWantsAPI.Infrastructure.Options;
 using KymWantsAPI.Infrastructure.Repositories;
 using KymWantsAPI.Infrastructure.Services;
 using Microsoft.AspNetCore.Authentication;
@@ -11,6 +12,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Resend;
 using StackExchange.Redis;
@@ -232,40 +234,60 @@ namespace KymWantsAPI.Infrastructure.DependencyInjection
                 });
             }
 
-            // 8. HttpClient for OpenRouter
-            var openRouterKey = config["OpenRouter:ApiKey"];
-            var frontendRedirect = config["Frontend:RedirectUrl"] ?? "https://kymwants.com";
-
-            services.AddHttpClient<IRagChatService, RagChatService>(client =>
+            // 8. Gemini AI, Groq Fallback, Circuit Breaker & Embedding Clients
+            services.Configure<GeminiOptions>(config.GetSection(GeminiOptions.SectionName));
+            services.PostConfigure<GeminiOptions>(options =>
             {
-                if (!string.IsNullOrWhiteSpace(openRouterKey))
+                if (string.IsNullOrWhiteSpace(options.ApiKey))
                 {
-                    client.DefaultRequestHeaders.Add("Authorization", $"Bearer {openRouterKey}");
+                    var envKey = config["GEMINI_API_KEY"];
+                    if (!string.IsNullOrWhiteSpace(envKey))
+                    {
+                        options.ApiKey = envKey.Trim();
+                    }
                 }
-                client.DefaultRequestHeaders.Add("HTTP-Referer", frontendRedirect);
-                client.DefaultRequestHeaders.Add("X-Title", "KymWants User Guide RAG");
             });
 
-            services.AddHttpClient<IFoodConciergeService, FoodConciergeService>(client =>
+            services.Configure<GroqOptions>(config.GetSection(GroqOptions.SectionName));
+            services.PostConfigure<GroqOptions>(options =>
             {
-                if (!string.IsNullOrWhiteSpace(openRouterKey))
+                if (string.IsNullOrWhiteSpace(options.ApiKey))
                 {
-                    client.DefaultRequestHeaders.Add("Authorization", $"Bearer {openRouterKey}");
+                    var envKey = config["GROQ_API_KEY"];
+                    if (!string.IsNullOrWhiteSpace(envKey))
+                    {
+                        options.ApiKey = envKey.Trim();
+                    }
                 }
-                client.DefaultRequestHeaders.Add("HTTP-Referer", frontendRedirect);
-                client.DefaultRequestHeaders.Add("X-Title", "KymWants Food Concierge");
             });
 
-            services.AddHttpClient<IEmbeddingService, EmbeddingService>(client =>
+            services.Configure<LlmResilienceOptions>(config.GetSection(LlmResilienceOptions.SectionName));
+            services.AddSingleton<ProviderCircuitBreaker>();
+
+            services.AddHttpClient<IGeminiLlmProvider, GeminiTextClient>((sp, client) =>
             {
-                client.BaseAddress = new Uri("https://openrouter.ai/api/v1/");
-                if (!string.IsNullOrWhiteSpace(openRouterKey))
-                {
-                    client.DefaultRequestHeaders.Add("Authorization", $"Bearer {openRouterKey}");
-                }
-                client.DefaultRequestHeaders.Add("HTTP-Referer", frontendRedirect);
-                client.DefaultRequestHeaders.Add("X-Title", "KymWants User Guide RAG");
+                var geminiOptions = sp.GetRequiredService<IOptions<GeminiOptions>>().Value;
+                client.BaseAddress = GeminiOptions.NormalizeBaseUri(geminiOptions.BaseUrl);
+                client.Timeout = TimeSpan.FromSeconds(60);
             });
+
+            services.AddHttpClient<IGroqLlmProvider, GroqTextClient>((sp, client) =>
+            {
+                var groqOptions = sp.GetRequiredService<IOptions<GroqOptions>>().Value;
+                client.BaseAddress = GroqOptions.NormalizeBaseUri(groqOptions.BaseUrl);
+                client.Timeout = TimeSpan.FromSeconds(60);
+            });
+
+            services.AddHttpClient<IEmbeddingService, EmbeddingService>((sp, client) =>
+            {
+                var geminiOptions = sp.GetRequiredService<IOptions<GeminiOptions>>().Value;
+                client.BaseAddress = GeminiOptions.NormalizeBaseUri(geminiOptions.BaseUrl);
+                client.Timeout = TimeSpan.FromSeconds(60);
+            });
+
+            services.AddScoped<ILlmTextClient, ResilientLlmTextClient>();
+            services.AddScoped<IRagChatService, RagChatService>();
+            services.AddScoped<IFoodConciergeService, FoodConciergeService>();
 
             return services;
         }

@@ -3,9 +3,7 @@ using KymWantsAPI.Application.DTOs;
 using KymWantsAPI.Application.Exceptions;
 using KymWantsAPI.Application.Interfaces;
 using MapsterMapper;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using System.Net.Http.Json;
 using System.Text.Json;
 
 namespace KymWantsAPI.Infrastructure.Services
@@ -16,8 +14,7 @@ namespace KymWantsAPI.Infrastructure.Services
         private readonly ISpinHistoryRepository _spinHistoryRepository;
         private readonly ITokenBudgetService _tokenBudgetService;
         private readonly IMapper _mapper;
-        private readonly HttpClient _httpClient;
-        private readonly IConfiguration _configuration;
+        private readonly ILlmTextClient _llmClient;
         private readonly ILogger<FoodConciergeService> _logger;
         private readonly IValidator<ConciergeRecommendRequestDto> _recommendValidator;
         private readonly IValidator<GenerateCollectionRequestDto> _generateValidator;
@@ -27,8 +24,7 @@ namespace KymWantsAPI.Infrastructure.Services
             ISpinHistoryRepository spinHistoryRepository,
             ITokenBudgetService tokenBudgetService,
             IMapper mapper,
-            HttpClient httpClient,
-            IConfiguration configuration,
+            ILlmTextClient llmClient,
             ILogger<FoodConciergeService> logger,
             IValidator<ConciergeRecommendRequestDto> recommendValidator,
             IValidator<GenerateCollectionRequestDto> generateValidator)
@@ -37,8 +33,7 @@ namespace KymWantsAPI.Infrastructure.Services
             _spinHistoryRepository = spinHistoryRepository;
             _tokenBudgetService = tokenBudgetService;
             _mapper = mapper;
-            _httpClient = httpClient;
-            _configuration = configuration;
+            _llmClient = llmClient;
             _logger = logger;
             _recommendValidator = recommendValidator;
             _generateValidator = generateValidator;
@@ -95,7 +90,7 @@ namespace KymWantsAPI.Infrastructure.Services
                 $"USER DISH CATALOG:\n{JsonSerializer.Serialize(dishCatalog)}\n\n" +
                 $"RECENT MEALS:\n{JsonSerializer.Serialize(recentMeals)}";
 
-            var (rawContent, totalTokens) = await CallOpenRouterAsync(systemPrompt, prompt, clientKey, cancellationToken);
+            var (rawContent, totalTokens) = await CallLlmJsonAsync(systemPrompt, prompt, clientKey, cancellationToken);
 
             var validById = dishDtos.ToDictionary(d => d.Id);
             var parsedIds = new List<Guid>();
@@ -149,7 +144,7 @@ namespace KymWantsAPI.Infrastructure.Services
                 "Respond ONLY with valid JSON matching: " +
                 "{\"collectionName\":\"...\",\"dishes\":[{\"name\":\"...\",\"categoryId\":1,\"description\":\"...\",\"priceTier\":2,\"prepMinutes\":20,\"tags\":[\"warm\",\"savory\"]}]}.";
 
-            var (rawContent, totalTokens) = await CallOpenRouterAsync(systemPrompt, prompt, clientKey, cancellationToken);
+            var (rawContent, totalTokens) = await CallLlmJsonAsync(systemPrompt, prompt, clientKey, cancellationToken);
             var cleaned = StripMarkdownFences(rawContent);
 
             using var json = JsonDocument.Parse(cleaned);
@@ -226,59 +221,24 @@ namespace KymWantsAPI.Infrastructure.Services
             }
         }
 
-        private async Task<(string Content, int TokensUsed)> CallOpenRouterAsync(
+        private async Task<(string Content, int TokensUsed)> CallLlmJsonAsync(
             string systemPrompt,
             string userPrompt,
             string clientKey,
             CancellationToken cancellationToken)
         {
-            var chatModel = _configuration["OpenRouter:ChatModel"] ?? "openrouter/free";
-            var payload = new
-            {
-                model = chatModel,
-                messages = new[]
-                {
-                    new { role = "system", content = systemPrompt },
-                    new { role = "user", content = userPrompt }
-                }
-            };
+            var generation = await _llmClient.GenerateAsync(
+                systemPrompt,
+                userPrompt,
+                expectJson: true,
+                cancellationToken);
 
-            var response = await _httpClient.PostAsJsonAsync("https://openrouter.ai/api/v1/chat/completions", payload, cancellationToken);
-            var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
-
-            if (!response.IsSuccessStatusCode)
+            if (generation.TotalTokens > 0)
             {
-                _logger.LogError("OpenRouter HTTP {StatusCode}: {Body}", response.StatusCode, responseBody);
-                throw new HttpRequestException($"OpenRouter HTTP {response.StatusCode}: {responseBody}");
+                await _tokenBudgetService.RecordTokenUsageAsync(clientKey, generation.TotalTokens, cancellationToken);
             }
 
-            using var doc = JsonDocument.Parse(responseBody);
-            var root = doc.RootElement;
-
-            if (root.TryGetProperty("error", out var errorElement))
-            {
-                var errorMsg = errorElement.TryGetProperty("message", out var msg) ? msg.GetString() : responseBody;
-                throw new InvalidOperationException($"OpenRouter Error: {errorMsg}");
-            }
-
-            if (!root.TryGetProperty("choices", out var choices) ||
-                choices.ValueKind != JsonValueKind.Array ||
-                choices.GetArrayLength() == 0)
-            {
-                throw new InvalidOperationException("OpenRouter response did not contain 'choices'.");
-            }
-
-            var content = choices[0].GetProperty("message").GetProperty("content").GetString() ?? string.Empty;
-            var totalTokens = root.TryGetProperty("usage", out var usage) && usage.TryGetProperty("total_tokens", out var tokens)
-                ? tokens.GetInt32()
-                : 0;
-
-            if (totalTokens > 0)
-            {
-                await _tokenBudgetService.RecordTokenUsageAsync(clientKey, totalTokens, cancellationToken);
-            }
-
-            return (content, totalTokens);
+            return (generation.Text, generation.TotalTokens);
         }
 
         private static string StripMarkdownFences(string raw)

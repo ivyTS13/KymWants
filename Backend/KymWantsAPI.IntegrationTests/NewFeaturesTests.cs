@@ -4,11 +4,12 @@ using KymWantsAPI.Application.Exceptions;
 using KymWantsAPI.Application.Interfaces;
 using KymWantsAPI.Application.Validators;
 using KymWantsAPI.Domain.Models;
+using KymWantsAPI.Infrastructure.Options;
 using KymWantsAPI.Infrastructure.Services;
 using Mapster;
 using MapsterMapper;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using StackExchange.Redis;
 using System.Net;
@@ -156,26 +157,38 @@ namespace KymWantsAPI.IntegrationTests
             });
             historyRepo.GetRecentByUserAsync(_userId, 10, Arg.Any<CancellationToken>()).Returns(new List<SpinHistory>());
 
-            var llmPayload = JsonSerializer.Serialize(new
+            var geminiPayload = JsonSerializer.Serialize(new
             {
-                choices = new[]
+                candidates = new[]
                 {
                     new
                     {
-                        message = new
+                        content = new
                         {
-                            content = $"```json\n{{\"answer\":\"Go for Pho!\",\"recommendedDishIds\":[\"{validDishId}\",\"{unknownDishId}\"]}}\n```"
+                            parts = new[]
+                            {
+                                new
+                                {
+                                    text = $"```json\n{{\"answer\":\"Go for Pho!\",\"recommendedDishIds\":[\"{validDishId}\",\"{unknownDishId}\"]}}\n```"
+                                }
+                            }
                         }
                     }
                 },
-                usage = new { total_tokens = 123 }
+                usageMetadata = new { totalTokenCount = 123 }
             });
 
-            var httpClient = new HttpClient(new StubHttpHandler(llmPayload));
-            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            var handler = new StubHttpHandler(geminiPayload);
+            var httpClient = new HttpClient(handler)
             {
-                ["OpenRouter:ChatModel"] = "test-model"
-            }).Build();
+                BaseAddress = new Uri("https://generativelanguage.googleapis.com/v1beta/")
+            };
+            var geminiOptions = Microsoft.Extensions.Options.Options.Create(new GeminiOptions
+            {
+                ApiKey = "gemini-test-key",
+                ChatModel = "gemini-3.5-flash-lite"
+            });
+            var geminiClient = new GeminiTextClient(httpClient, geminiOptions, NullLogger<GeminiTextClient>.Instance);
 
             var configMap = new TypeAdapterConfig();
             configMap.Scan(typeof(Application.Mappings.CollectionMappingConfig).Assembly);
@@ -186,13 +199,25 @@ namespace KymWantsAPI.IntegrationTests
                 historyRepo,
                 budget,
                 mapper,
-                httpClient,
-                config,
+                geminiClient,
                 NullLogger<FoodConciergeService>.Instance,
                 new ConciergeRecommendRequestDtoValidator(),
                 new GenerateCollectionRequestDtoValidator());
 
             var result = await sut.RecommendFromUserDishesAsync(_userId, "Something warm", "user:test");
+
+            handler.LastRequestUri.Should().NotBeNull();
+            handler.LastRequestUri!.AbsolutePath.Should().EndWith("/models/gemini-3.5-flash-lite:generateContent");
+            handler.LastRequestUri.Query.Should().NotContain("key=");
+            handler.LastApiKeyHeader.Should().Be("gemini-test-key");
+
+            using var sentJson = JsonDocument.Parse(handler.LastRequestBody!);
+            sentJson.RootElement
+                .GetProperty("generationConfig")
+                .GetProperty("responseMimeType")
+                .GetString()
+                .Should()
+                .Be("application/json");
 
             result.Answer.Should().Be("Go for Pho!");
             result.RecommendedDishIds.Should().Equal(validDishId);
@@ -256,12 +281,24 @@ namespace KymWantsAPI.IntegrationTests
 
         private sealed class StubHttpHandler(string responseBody) : HttpMessageHandler
         {
-            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            public Uri? LastRequestUri { get; private set; }
+            public string? LastApiKeyHeader { get; private set; }
+            public string? LastRequestBody { get; private set; }
+
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                LastRequestUri = request.RequestUri;
+                LastApiKeyHeader = request.Headers.TryGetValues("x-goog-api-key", out var values)
+                    ? values.FirstOrDefault()
+                    : null;
+                LastRequestBody = request.Content != null
+                    ? await request.Content.ReadAsStringAsync(cancellationToken)
+                    : null;
+
+                return new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = new StringContent(responseBody, Encoding.UTF8, "application/json")
-                });
+                };
             }
         }
     }

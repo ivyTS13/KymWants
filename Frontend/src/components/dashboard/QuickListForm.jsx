@@ -79,7 +79,7 @@ export default function QuickListForm({
                 onChange={(e) => setCollectionName(e.target.value)}
                 placeholder="Collection name..."
                 aria-label="Collection name"
-                className="flex-1 bg-earth-beige/40 border border-earth-rust/25 rounded-full px-3 py-1.5 text-xs text-earth-maroon focus:outline-none focus:border-earth-rust"
+                className="flex-1 min-w-0 bg-earth-beige/40 border border-earth-rust/25 rounded-full px-3 py-1.5 text-xs text-earth-maroon focus:outline-none focus:border-earth-rust"
                 required
               />
               <button

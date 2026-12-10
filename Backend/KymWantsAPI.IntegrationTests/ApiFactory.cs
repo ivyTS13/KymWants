@@ -14,7 +14,7 @@ namespace KymWantsAPI.IntegrationTests
     /// <summary>
     /// Boots the real ASP.NET Core pipeline (routing, auth, exception handler, validators, real
     /// AuthService/JwtTokenGenerator/Argon2) while replacing every external dependency (PostgreSQL,
-    /// Redis, OpenRouter, ImageKit, Resend) with substitutes, so no Docker or network is required.
+    /// Redis, Gemini, ImageKit, Resend) with substitutes, so no Docker or network is required.
     ///
     /// Runs in a dedicated "Testing" environment so the developer's git-ignored
     /// appsettings.Development.json (real cloud secrets) is never loaded.
@@ -41,7 +41,8 @@ namespace KymWantsAPI.IntegrationTests
                 ["Authentication__Google__ClientSecret"] = "test-client-secret",
                 ["Frontend__RedirectUrl"] = "http://localhost:5173",
                 ["Resend__ApiKey"] = "re_test",
-                ["OpenRouter__ApiKey"] = "sk-test",
+                ["Gemini__ApiKey"] = "gemini-test-key",
+                ["Groq__ApiKey"] = "groq-test-key",
                 ["ImageKit__PrivateKey"] = "private_test",
                 ["OriginSecret"] = OriginSecret
             };

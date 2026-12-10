@@ -44,7 +44,10 @@ namespace KymWantsAPI.Application.Services
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                float[] embedding = await _embeddingService.GetEmbeddingAsync(chunk.Content, cancellationToken);
+                float[] embedding = await _embeddingService.GetEmbeddingAsync(
+                    chunk.Content,
+                    EmbeddingTaskType.RetrievalDocument,
+                    cancellationToken);
 
                 chunksToSave.Add(new DocumentChunk
                 {

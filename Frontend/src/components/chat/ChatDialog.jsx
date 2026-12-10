@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import apiClient from "../../api/axios";
+import { streamRagAsk } from "../../api/chatStream";
 import useCollectionStore from "../../store/useCollectionStore";
 import BobaLogo from "../BobaLogo";
 
@@ -27,17 +28,23 @@ export default function ChatDialog({ isOpen, onClose }) {
   ]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [isStreaming, setIsStreaming] = useState(false);
   const [isLimitReached, setIsLimitReached] = useState(false);
   const [savingIndex, setSavingIndex] = useState(null);
 
   const messagesEndRef = useRef(null);
+  const abortControllerRef = useRef(null);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isOpen]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      return;
+    }
 
     const handleKeyDown = (e) => {
       if (e.key === "Escape") {
@@ -54,6 +61,8 @@ export default function ChatDialog({ isOpen, onClose }) {
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       document.body.style.overflow = originalOverflow;
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
     };
   }, [isOpen, onClose]);
 
@@ -86,7 +95,7 @@ export default function ChatDialog({ isOpen, onClose }) {
 
   const handleSendMessage = async (e) => {
     e.preventDefault();
-    if (!input.trim() || isLimitReached) return;
+    if (!input.trim() || isLoading || isStreaming || isLimitReached) return;
 
     const userMessage = input.trim();
     setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
@@ -124,28 +133,106 @@ export default function ChatDialog({ isOpen, onClose }) {
           },
         ]);
       } else {
-        const response = await apiClient.post("/Chat/ask", {
-          question: userMessage,
-        });
+        abortControllerRef.current?.abort();
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
 
-        setMessages((prev) => [
-          ...prev,
-          { role: "ai", content: response.data.answer },
-        ]);
+        let streamMessageId = null;
+        let pendingSources = [];
+
+        const appendTokenToStreamMessage = (delta, provider) => {
+          if (!delta) return;
+
+          if (!streamMessageId) {
+            streamMessageId = `stream-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+            setIsLoading(false);
+            setIsStreaming(true);
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: streamMessageId,
+                role: "ai",
+                content: delta,
+                sources: pendingSources,
+                provider: provider || null,
+                isStreaming: true,
+              },
+            ]);
+            return;
+          }
+
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === streamMessageId
+                ? {
+                    ...m,
+                    content: `${m.content}${delta}`,
+                    provider: provider || m.provider,
+                  }
+                : m
+            )
+          );
+        };
+
+        await streamRagAsk(userMessage, {
+          signal: controller.signal,
+          onMeta: (meta) => {
+            if (Array.isArray(meta?.sources)) {
+              pendingSources = meta.sources;
+            }
+          },
+          onToken: (chunk) => {
+            appendTokenToStreamMessage(chunk?.delta, chunk?.provider);
+          },
+          onDone: (doneData) => {
+            const finalSources = Array.isArray(doneData?.sources)
+              ? doneData.sources
+              : pendingSources;
+            const finalProvider = doneData?.provider || null;
+
+            if (streamMessageId) {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === streamMessageId
+                    ? {
+                        ...m,
+                        isStreaming: false,
+                        sources: finalSources,
+                        provider: finalProvider || m.provider,
+                      }
+                    : m
+                )
+              );
+            }
+          },
+        });
       }
     } catch (error) {
-      if (error.response?.status === 429) {
+      if (error?.name === "AbortError") {
+        setMessages((prev) =>
+          prev.map((m) => (m.isStreaming ? { ...m, isStreaming: false } : m))
+        );
+        return;
+      }
+
+      const status = error?.status ?? error?.response?.status;
+      if (status === 429) {
         setIsLimitReached(true);
         const errorMessage =
-          error.response?.data?.message ||
+          error?.data?.detail ||
+          error?.data?.message ||
+          error?.response?.data?.detail ||
+          error?.response?.data?.message ||
           "Daily query limit reached for your session. Come back tomorrow!";
         setMessages((prev) => [
-          ...prev,
+          ...prev
+            .map((m) => (m.isStreaming ? { ...m, isStreaming: false } : m)),
           { role: "error", content: errorMessage },
         ]);
       } else {
         setMessages((prev) => [
-          ...prev,
+          ...prev
+            .map((m) => (m.isStreaming ? { ...m, isStreaming: false } : m)),
           {
             role: "error",
             content:
@@ -154,7 +241,9 @@ export default function ChatDialog({ isOpen, onClose }) {
         ]);
       }
     } finally {
+      abortControllerRef.current = null;
       setIsLoading(false);
+      setIsStreaming(false);
     }
   };
 
@@ -296,6 +385,26 @@ export default function ChatDialog({ isOpen, onClose }) {
                       {msg.content}
                     </ReactMarkdown>
 
+                    {msg.isStreaming && (
+                      <span
+                        aria-hidden="true"
+                        className="inline-block w-1.5 h-3.5 bg-earth-rust/70 align-middle ml-1 animate-pulse rounded-xs"
+                      />
+                    )}
+
+                    {!msg.isStreaming && (msg.sources?.length > 0 || msg.provider === "groq") && (
+                      <div className="mt-2 pt-1.5 border-t border-earth-rust/10 text-[10px] text-earth-maroon/55 space-y-0.5">
+                        {msg.sources?.length > 0 && (
+                          <p className="truncate" title={msg.sources.join(", ")}>
+                            Sources: {msg.sources.join(", ")}
+                          </p>
+                        )}
+                        {msg.provider === "groq" && (
+                          <p>Answered via Groq fallback</p>
+                        )}
+                      </div>
+                    )}
+
                     {msg.recommendedDishes?.length > 0 && (
                       <button
                         type="button"
@@ -371,14 +480,14 @@ export default function ChatDialog({ isOpen, onClose }) {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              disabled={isLoading || isLimitReached}
+              disabled={isLoading || isStreaming || isLimitReached}
               placeholder={placeholderText}
-              className="flex-1 bg-earth-beige/40 border border-earth-rust/20 rounded-full px-3.5 py-2 text-xs text-earth-maroon placeholder:text-earth-maroon/55 focus:outline-none focus:border-earth-rust focus:ring-2 focus:ring-earth-rust/20 disabled:opacity-50"
+              className="flex-1 min-w-0 bg-earth-beige/40 border border-earth-rust/20 rounded-full px-3.5 py-2 text-xs text-earth-maroon placeholder:text-earth-maroon/55 focus:outline-none focus:border-earth-rust focus:ring-2 focus:ring-earth-rust/20 disabled:opacity-50"
             />
             <button
               type="submit"
               aria-label="Send message"
-              disabled={!input.trim() || isLoading || isLimitReached}
+              disabled={!input.trim() || isLoading || isStreaming || isLimitReached}
               className="w-8 h-8 bg-earth-rust hover:bg-earth-maroon text-white rounded-full transition-all disabled:opacity-40 flex items-center justify-center shrink-0 shadow-xs active:scale-95"
             >
               <svg
